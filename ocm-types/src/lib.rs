@@ -6,5 +6,6 @@ pub mod share;
 pub mod notification;
 pub mod invite;
 pub mod token;
+pub mod error;
 
 pub mod common;

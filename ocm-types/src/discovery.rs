@@ -7,7 +7,7 @@ use crate::common::ShareType;
 /// This is the response payload of the discovery endpoint, representing the
 /// properties and capabilities offered by this server.
 #[allow(rustdoc::bare_urls)]
-#[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Discovery {
     /// Whether the OCM service is enabled at this endpoint
@@ -68,11 +68,11 @@ pub struct Discovery {
     pub public_key: Option<PublicKey>,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ApiVersion(pub String);
 
 #[allow(rustdoc::bare_urls)]
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicKey {
     /// unique id of the key in URI format. The hostname set the origin
@@ -88,7 +88,7 @@ pub struct PublicKey {
     pub public_key_pem: String,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Criterium {
     HttpRequestSignatures,
@@ -98,7 +98,7 @@ pub enum Criterium {
     Invite,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Capability {
     EnforceMfa,
@@ -108,7 +108,7 @@ pub enum Capability {
     ReceiveCode,
 }
 
-#[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Resource {
     /// A supported resource type (file, folder, calendar, contact,

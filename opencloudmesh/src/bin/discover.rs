@@ -1,7 +1,7 @@
 use std::{env, process::exit};
 
-use opencloudmesh::discovery::{HttpClient, discover};
-
+use opencloudmesh::common::HttpClient;
+use opencloudmesh::discovery::discover;
 
 #[tokio::main]
 async fn main() {
@@ -14,20 +14,30 @@ async fn main() {
         exit(1);
     };
 
-    let discovery = discover(
-        ReqwestClient,
-        target
-    )
-    .await;
+    let discovery = discover(&ReqwestClient, target).await;
     println!("{:#?}", discovery);
 }
 
 struct ReqwestClient;
 
 impl HttpClient for ReqwestClient {
-    async fn get(&self, url: String) -> Result<String, String> {
+    async fn get(&self, url: &str) -> Result<String, String> {
         // FIXME errors
         reqwest::get(url)
+            .await
+            .map_err(|e| e.to_string())?
+            .text()
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn post(&self, url: &str, body: serde_json::Value) -> Result<String, String> {
+        let client = reqwest::Client::new();
+        client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(body.to_string())
+            .send()
             .await
             .map_err(|e| e.to_string())?
             .text()

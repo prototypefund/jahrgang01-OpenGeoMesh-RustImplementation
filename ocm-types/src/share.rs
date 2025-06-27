@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::common::ShareType;
 
-#[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NewShare {
+pub struct NewShare {
     /// Consumer specific identifier of the user, group or federation the provider
     /// wants to share the resource with. This is known in advance.
     /// Please note that the consumer service endpoint is known in advance
@@ -199,7 +199,7 @@ struct NewShare {
 //       srcUri: 7c084226-d9a1-11e6-bf26-cec0c932ce01
 //       sharedSecret: hfiuhworzwnur98d3wjiwhr
 //       size: 100000
-#[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Protocol {
     /// The name of the protocol. Default: `multi`.
@@ -236,7 +236,7 @@ pub struct Protocol {
     pub additional_protocols: Option<HashMap<String, Value>>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebDavProperties {
     // An URI to access the remote resource. The URI SHOULD be
@@ -258,6 +258,7 @@ pub struct WebDavProperties {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub shared_secret: Option<String>,
     /// The permissions granted to the sharee.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub permissions: Vec<WebDavPermissions>,
     /// A list of requirements that the recipient provider MUST
     /// fulfill
@@ -268,7 +269,7 @@ pub struct WebDavProperties {
     pub requirements: Vec<WebDavRequirements>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WebDavRequirements {
     /// `mfa-enforced` requires the user accessing the resource to be
@@ -283,7 +284,7 @@ pub enum WebDavRequirements {
     UseCode,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WebDavPermissions {
     /// allows read-only access including download of a copy.
@@ -294,7 +295,17 @@ pub enum WebDavPermissions {
     Share,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+impl TryFrom<WebDavProperties> for HashMap<String, Value> {
+    // FIXME use proper error
+    type Error = String;
+
+    fn try_from(value: WebDavProperties) -> Result<Self, Self::Error> {
+        let json = json!(value);
+        serde_json::from_value(json).map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebAppProperties {
     /// An URI to a client-browsable view of the remote resource,
@@ -323,7 +334,7 @@ pub struct WebAppProperties {
     pub shared_secret: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WebAppViewMode {
     /// `view` allows access to the web app in view-only mode.
@@ -334,7 +345,7 @@ pub enum WebAppViewMode {
     Write,
 }
 
-#[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataTxProperties {
     /// An optional secret to be used to access the resource, such
@@ -355,4 +366,15 @@ pub struct DataTxProperties {
     pub src_uri: String,
     /// The size of the file to be transferred from the sending server.
     pub size: u64,
+}
+
+/// Consumer successfully received the share. The response might contain
+/// the display name of the recipient of the share for general user
+/// experience improvement.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareCreationResponse{
+    /// display name of the recipient
+    /// example: John Doe
+    pub recipient_display_name: Option<String>
 }
