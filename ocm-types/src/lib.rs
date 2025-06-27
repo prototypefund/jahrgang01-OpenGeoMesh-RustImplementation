@@ -1,3 +1,7 @@
 /// This module contains types for the resources provided via the discovery
 /// endpoint.
 pub mod discovery;
+/// This module contains types to create a new sharet.
+pub mod share;
+
+pub mod common;

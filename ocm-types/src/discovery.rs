@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::common::ShareType;
+
 /// This is the response payload of the discovery endpoint, representing the
 /// properties and capabilities offered by this server.
 #[allow(rustdoc::bare_urls)]
@@ -177,11 +179,4 @@ pub struct Resource {
     /// assert_eq!(resources, json);
     /// ```
     pub protocols: HashMap<String, String>,
-}
-
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum ShareType {
-    User,
-    Group,
-    Federation,
 }
