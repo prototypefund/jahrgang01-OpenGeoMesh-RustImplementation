@@ -18,6 +18,7 @@ struct NewShare {
     /// example: resource.txt
     pub name: String,
     /// Optional description of the resource (file or folder).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub description: Option<String>,
     /// Identifier to identify the shared resource at the provider side.
     /// This is unique per provider such that if the same resource is shared twice,
@@ -38,9 +39,11 @@ struct NewShare {
     pub sender: String,
     /// Display name of the owner of the resource
     /// example: Dimitri
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub owner_display_name: Option<String>,
     /// Display name of the user that wants to share the resource
     /// example: John Doe
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub sender_display_name: Option<String>,
     /// Recipient share type
     pub share_type: ShareType,
@@ -49,9 +52,11 @@ struct NewShare {
     pub resource_type: String,
     /// The expiration time for the share, in seconds of UTC time since
     /// Unix epoch. If omitted, it is assumed that the share does not expire.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub expiration: Option<i64>,
     /// A nonce to be exchanged for a (potentially short-lived) bearer token
     /// at the Sending Server's `/token` endpoint.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub code: Option<String>,
     pub protocol: Protocol,
 }

@@ -3,5 +3,6 @@
 pub mod discovery;
 /// This module contains types to create a new sharet.
 pub mod share;
+pub mod notification;
 
 pub mod common;
