@@ -13,13 +13,15 @@ pub struct Discovery {
     /// Whether the OCM service is enabled at this endpoint
     pub enabled: bool,
     /// The OCM API version this endpoint supports
-    pub api_version: ApiVersion,
+    pub api_version: String,
     /// The URI of the OCM API available at this endpoint
     /// Example: https://my-cloud-storage.org/ocm
+    #[serde(alias="endPoint")] // used by Nextcloud
     pub endpoint: String,
     /// A friendly branding name of this endpoint
     /// Example: MyCloudStorage
-    pub provider: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub provider: Option<String>, 
     /// A list of all supported resource types with their access protocols.
     /// Each resource type is identified by its `name`: the list MUST NOT
     /// contain more than one resource type object per given `name`.
@@ -69,12 +71,6 @@ pub struct Discovery {
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ApiVersion(pub String);
 
-impl Default for ApiVersion {
-    fn default() -> Self {
-        Self("1.2.0".to_string())
-    }
-}
-
 #[allow(rustdoc::bare_urls)]
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,6 +78,7 @@ pub struct PublicKey {
     /// unique id of the key in URI format. The hostname set the origin
     /// of the request and MUST be identical to the current discovery endpoint.
     /// example: https://my-cloud-storage.org/ocm#signature
+    #[serde(alias = "keyId")] // used by Nextcloud
     pub id: String,
     /// PEM-encoded version of the public key.
     /// example:

@@ -1,0 +1,10 @@
+[package]
+name = "opencloudmesh"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ocm-types = { version = "0.1.0", path = "../ocm-types" }
+reqwest = { version = "0.12.20", default-features = false, features = ["http2", "rustls-tls", "charset", "system-proxy"]}
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
