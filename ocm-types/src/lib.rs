@@ -5,5 +5,6 @@ pub mod discovery;
 pub mod share;
 pub mod notification;
 pub mod invite;
+pub mod token;
 
 pub mod common;
