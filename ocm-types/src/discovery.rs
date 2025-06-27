@@ -1,0 +1,187 @@
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+/// This is the response payload of the discovery endpoint, representing the
+/// properties and capabilities offered by this server.
+#[allow(rustdoc::bare_urls)]
+#[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Discovery {
+    /// Whether the OCM service is enabled at this endpoint
+    pub enabled: bool,
+    /// The OCM API version this endpoint supports
+    pub api_version: ApiVersion,
+    /// The URI of the OCM API available at this endpoint
+    /// Example: https://my-cloud-storage.org/ocm
+    pub endpoint: String,
+    /// A friendly branding name of this endpoint
+    /// Example: MyCloudStorage
+    pub provider: String,
+    /// A list of all supported resource types with their access protocols.
+    /// Each resource type is identified by its `name`: the list MUST NOT
+    /// contain more than one resource type object per given `name`.
+    pub resource_types: Vec<Resource>,
+    /// The optional capabilities exposed at this endpoint according to the
+    /// present specifications.
+    /// ```
+    /// use ocm_types::discovery::Capability;
+    ///
+    /// let capabilities = vec![
+    ///     Capability::WebdavUri,
+    ///     Capability::ProtocolObject,
+    /// ];
+    /// let json: Vec<Capability> = serde_json::from_str(r#"[
+    ///     "webdav-uri",
+    ///     "protocol-object"
+    /// ]"#).unwrap();
+    /// assert_eq!(capabilities, json);
+    /// ```
+    pub capabilities: Option<Vec<Capability>>,
+    /// The criteria for accepting a Share Creation Notification.
+    /// As all Receiving Servers should require the use of TLS in API calls,
+    /// it is not necessary to expose that as a criterium.
+    ///
+    /// example:
+    /// - allowlist
+    /// - invite
+    /// ```
+    /// use ocm_types::discovery::Criterium;
+    ///
+    /// let criteria = vec![
+    ///     Criterium::Allowlist,
+    ///     Criterium::Invite,
+    /// ];
+    /// let json: Vec<Criterium> = serde_json::from_str(r#"[
+    ///     "allowlist",
+    ///     "invite"
+    /// ]"#).unwrap();
+    /// assert_eq!(criteria, json);
+    /// ```
+    pub criteria: Option<Vec<Criterium>>,
+    /// The signatory used to sign outgoing request to confirm its origin.
+    /// The signatory is optional but it MUST contain `id` and `publicKeyPem`.
+    pub public_key: Option<PublicKey>,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ApiVersion(pub String);
+
+impl Default for ApiVersion {
+    fn default() -> Self {
+        Self("1.2.0".to_string())
+    }
+}
+
+#[allow(rustdoc::bare_urls)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicKey {
+    /// unique id of the key in URI format. The hostname set the origin
+    /// of the request and MUST be identical to the current discovery endpoint.
+    /// example: https://my-cloud-storage.org/ocm#signature
+    pub id: String,
+    /// PEM-encoded version of the public key.
+    /// example:
+    ///  -----BEGIN PUBLIC KEY-----
+    ///     MII...QDD
+    ///  -----END PUBLIC KEY-----
+    pub public_key_pem: String,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Criterium {
+    HttpRequestSignatures,
+    Code,
+    Denylist,
+    Allowlist,
+    Invite,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Capability {
+    EnforceMfa,
+    WebdavUri,
+    ProtocolObject,
+    Invites,
+    ReceiveCode,
+}
+
+#[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Resource {
+    /// A supported resource type (file, folder, calendar, contact,
+    /// ...).
+    /// Implementations MUST support `file` at a minimum.
+    /// Example: file
+    pub name: String,
+    /// The supported recipient share types.
+    /// Implementations MUST support `user` at a minimum.
+    /// Example: user
+    pub share_types: Vec<ShareType>,
+    /// The supported protocols to access shared resources at this
+    /// endpoint.
+    /// Implementations MUST support at least `webdav` for `file` resources,
+    /// any other combination of resources and protocols is optional.
+    ///
+    // properties:
+    //   webdav:
+    //     type: string
+    //     description: >
+    //       The top-level WebDAV path at this endpoint. In order to
+    //       access
+    //       a remote shared resource, implementations SHOULD
+
+    //     use this path
+    //       as a prefix (see sharing examples).
+    //   webapp:
+    //     type: string
+    //     description: >
+    //       The top-level path for web apps at this endpoint. In order
+    //       to
+    //       access a remote web app, implementations SHOULD use this path
+    //       as a prefix (see sharing examples).
+    //   datatx:
+    //     type: string
+    //     description: >
+    //       The top-level path to be used for data transfers. In order
+    //       to
+    //       access a remote shared resource, implementations SHOULD use
+    //       this path as a prefix (see sharing examples). In addition,
+    //       implementations are expected to execute the transfer using
+    //       WebDAV as the wire protocol.
+    // patternProperties:
+    //   ^.*$:
+    //     type: string
+    //     description: >
+    //       Any additional protocol supported for this resource type
+    //       MAY
+    //       be advertised here, where the value MAY correspond to a top-level
+    //       URI to be used for that protocol.
+    /// ```
+    /// use std::collections::HashMap;
+    ///
+    /// let resources = HashMap::from_iter(vec![
+    ///     ("webdav".to_string(), "/remote/dav/ocm/".to_string()),
+    ///     ("webapp".to_string(), "/apps/ocm/".to_string()),
+    ///     ("talk".to_string(), "/apps/speed/api/".to_string()),
+    /// ].into_iter());
+    ///
+    /// let json: HashMap<String,String> = serde_json::from_str(r#"{
+    ///     "webdav": "/remote/dav/ocm/",
+    ///     "webapp": "/apps/ocm/",
+    ///     "talk": "/apps/speed/api/"
+    /// }"#).unwrap();
+    /// assert_eq!(resources, json);
+    /// ```
+    pub protocols: HashMap<String, String>,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ShareType {
+    User,
+    Group,
+    Federation,
+}
