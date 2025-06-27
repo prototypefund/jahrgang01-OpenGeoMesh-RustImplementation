@@ -3,7 +3,7 @@ use serde_json::Value;
 
 #[derive(Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NewNotification {
+pub struct NewNotification {
     /// A notification type that is understandable for both humans and
     /// machines (e.g. no use of special characters) providing more
     /// information on the cause of the error.
@@ -11,18 +11,18 @@ struct NewNotification {
     /// `SHARE_ACCEPTED`, `SHARE_DECLINED`, `REQUEST_RESHARE`,
     /// `SHARE_UNSHARED`, `RESHARE_UNDO`, `RESHARE_CHANGE_PERMISSION`,
     /// `USER_REMOVED`.
-    notification_type: String,
+    pub notification_type: String,
     /// Resource type (file, folder, user, calendar, contact, ...)
-    resource_type: String,
+    pub resource_type: String,
     /// Identifier of the shared resource. If the resourceType is `file`,
     /// then see `NewShare/providerId` for the required information.
     /// If the resourceType is `user`, then this is the user identifier
     /// previously sent via `/invite-accepted`.
-    provider_id: String,
+    pub provider_id: String,
     /// Optional additional parameters, depending on the notification
     /// and the resource type.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    notification: Option<Value>,
+    pub notification: Option<Value>,
 }
 
 #[cfg(test)]
