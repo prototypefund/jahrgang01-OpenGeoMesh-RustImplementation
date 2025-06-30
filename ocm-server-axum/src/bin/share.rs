@@ -1,8 +1,9 @@
 use std::{env, process::exit};
 
+use ocm_drivers::shares::InMemoryShareRepo;
 use ocm_types::share::{NewShare, WebDavPermissions};
 use opencloudmesh::common::HttpClient;
-use opencloudmesh::share::share;
+use opencloudmesh::share::send_share;
 
 #[tokio::main]
 async fn main() {
@@ -41,8 +42,7 @@ async fn main() {
         },
     };
 
-    let share_response = share(&ReqwestClient, new_share).await;
-    // TODO store this share somewhere
+    let share_response = send_share(&ReqwestClient, &InMemoryShareRepo::default(), new_share).await;
     println!("{:#?}", share_response);
 }
 

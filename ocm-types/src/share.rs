@@ -232,8 +232,9 @@ pub struct Protocol {
     /// be provided here, along with their custom payload. Appropriate
     /// capabilities MUST be advertised in order for a sender to ensure
     /// the recipient can parse such customized payloads.
+    #[serde(skip_serializing_if = "HashMap::is_empty", default)]
     #[serde(flatten)]
-    pub additional_protocols: Option<HashMap<String, Value>>,
+    pub additional_protocols: HashMap<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

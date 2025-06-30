@@ -1,0 +1,7 @@
+[package]
+name = "ocm-drivers"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ocm-types = { version = "0.1.0", path = "../ocm-types" }

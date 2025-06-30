@@ -2,7 +2,11 @@
 // 2. send a NewShare Object to the consumer
 // 3. Receive response
 
-use ocm_types::share::{NewShare, ShareCreationResponse};
+use ocm_drivers::{shares::{ShareRepo, ShareRepoError}, users::UserRepo};
+use ocm_types::{
+    error::Error,
+    share::{NewShare, ShareCreationResponse},
+};
 
 use crate::{
     common::HttpClient,
@@ -12,8 +16,10 @@ use crate::{
 #[derive(Debug)]
 pub enum ShareError {
     DiscoveryFailed(DiscoveryError),
+    RecievingServerNotEnabled,
     VersionCompatiblity(String),
     RequestError(String),
+    StoringShareFailed(ShareRepoError),
 }
 
 impl From<DiscoveryError> for ShareError {
@@ -22,8 +28,84 @@ impl From<DiscoveryError> for ShareError {
     }
 }
 
-pub async fn share(
+impl From<ShareRepoError> for ShareError {
+    fn from(value: ShareRepoError) -> Self {
+        Self::StoringShareFailed(value)
+    }
+}
+
+/// Receive a share from a remote sender
+///
+/// If the received share is acceptable the share is stored in the provided [ShareRepo].
+/// Success or Errors are returned as OCM Types.
+///
+/// * `share_repo` acceptable received shares are stored in this share repo
+/// * `user_repo` the provided [UserRepo] is used to check if the recipient exists on this server.
+/// * `fqdn` the fqdn is used to check if the fqdn of the recipient is correct.
+/// * `new_share` the received share
+pub async fn receive_share<S: ShareRepo, U: UserRepo>(
+    share_repo: &S,
+    user_repo: &U,
+    fqdn: &str,
+    new_share: NewShare,
+) -> Result<ShareCreationResponse, Error> {
+    // check if
+    // TODO the HTTP Signature is missing
+    // TODO the HTTP Signature is not valid
+    // TODO no keypair is trusted or discoverable from the FQDN part of the sender field in the request body
+    // TODO the keypair used to generate the HTTP Signature doesn't match the one trusted or discoverable from the FQDN part of the sender field in the request body
+    // TODO the Sending Server is denylisted
+    // TODO the Sending Server is not allowlisted
+    // TODO the Sending Party is not trusted by the Receiving Party (e.g. no Invite was exchanged and/or the Sending Party's OCM Address does not appear in the Receiving Party's address book)
+    // TODO the Receiving Server is unable to act as an API client for (any of) the protocol(s) listed for accessing the resource
+    // TODO an initial check shows that the resource cannot successfully accessed through (any of) the protocol(s) listed
+
+    // check if the fqdn of the recipient matches the fqdn of this server
+    let recipient_user_id = new_share
+        .share_with
+        .strip_suffix(&format!("@{}", fqdn))
+        .ok_or(ocm_types::error::Error {
+            message: "INVALID_SHARE_WITH".to_string(),
+            validation_errors: vec![],
+        })?;
+    // check if recipient exists
+    user_repo
+        .get(recipient_user_id)
+        .await
+        .map_err(|e| match e {
+            ocm_drivers::users::UserRepoError::NotFound => ocm_types::error::Error {
+                message: "USER_NOT_FOUND".to_string(),
+                validation_errors: vec![],
+            },
+        })?;
+
+    // TODO check if recipient may recieve shares
+
+    // store recieved share
+    share_repo.insert(new_share).await.map_err(|e| match e {
+        ocm_drivers::shares::ShareRepoError::NotFound => ocm_types::error::Error {
+            message: "NOT_FOUND".to_string(),
+            validation_errors: vec![],
+        },
+    })?;
+
+    Ok(ShareCreationResponse {
+        recipient_display_name: None,
+    })
+}
+
+/// Send a share to some remote recipient.
+///
+/// Discovers the receiving server based on the FQDN of the recipient given in "share_with",
+/// checks preconditions for sending the share and notifies the receiving server about the share.
+///
+/// Tries to convert webdav shares to legacy protocal format for receiving OCM servers with version
+/// < 1.1.0
+///
+/// On success the share is stored in the provided [ShareRepo]
+pub async fn send_share<S: ShareRepo>(
     client: &impl HttpClient,
+    share_repo: &S,
     mut new_share: NewShare,
 ) -> Result<ShareCreationResponse, ShareError> {
     // * if the Receiving Server is trusted
@@ -35,12 +117,16 @@ pub async fn share(
     // * if so, which version and with which optional functionality
     // * at which URL
     // * the public key the Receiving Server will use for HTTP Signatures (if any)
-    let recieving_server = discover(client, &new_share.share_with).await?;
+    let receiving_server = discover(client, &new_share.share_with).await?;
+
+    if !receiving_server.enabled {
+        Err(ShareError::RecievingServerNotEnabled)?
+    };
 
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
     // shares to "legacy webdav" shares for v1.0
     // TODO should this be done here or left to the caller?
-    try_convert_to_legacy_share(&mut new_share, &recieving_server)?;
+    try_convert_to_legacy_share(&mut new_share, &receiving_server)?;
 
     // To create a Share, the Sending Server SHOULD make a HTTP POST request
 
@@ -52,15 +138,18 @@ pub async fn share(
     let resp = client
         .post(
             // TODO proper url construction
-            &format!("{}/shares", recieving_server.endpoint),
-            serde_json::to_value(new_share).unwrap(),
+            &format!("{}/shares", receiving_server.endpoint),
+            serde_json::to_value(&new_share).unwrap(),
         )
         .await
         .map_err(ShareError::RequestError)?;
 
-    serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))
+    let share_creation_response: ShareCreationResponse = serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))?;
 
-    // TODO store the created share somewhere
+    // store the created share 
+    share_repo.insert(new_share).await?;
+
+    Ok(share_creation_response)
 }
 
 #[allow(deprecated)] // using deprecated api to support legacy protocol versions
@@ -71,7 +160,7 @@ fn try_convert_to_legacy_share(
     if recieving_server.api_version.starts_with("1.0") && &new_share.protocol.name == "multi" {
         if new_share.protocol.webapp.is_some()
             || new_share.protocol.datatx.is_some()
-            || new_share.protocol.additional_protocols.is_some()
+            || !new_share.protocol.additional_protocols.is_empty()
         {
             Err(ShareError::VersionCompatiblity(
                 "OCM v1.0 does not support multi protocol".to_string(),
@@ -88,4 +177,122 @@ fn try_convert_to_legacy_share(
         }
     };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use ocm_drivers::{
+        shares::InMemoryShareRepo,
+        users::{InMemoryUserRepo, User},
+    };
+    use ocm_types::{discovery::Discovery, share::WebDavPermissions};
+
+    use super::*;
+
+    struct TestClient<U: UserRepo, R: ShareRepo, S: ShareRepo> {
+        pub users: U,
+        pub received_shares: R,
+        pub sent_shares: S,
+    }
+
+    impl TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
+        fn new() -> Self {
+            Self {
+                users: InMemoryUserRepo::default(),
+                received_shares: InMemoryShareRepo::default(),
+                sent_shares: InMemoryShareRepo::default(),
+            }
+        }
+    }
+
+    impl HttpClient for TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
+        async fn get(&self, url: &str) -> Result<String, String> {
+            match url {
+                "https://test-receiver.example.org/.well-known/ocm" => {
+                    Ok(serde_json::to_string(&Discovery {
+                        enabled: true,
+                        api_version: "1.2.0".to_string(),
+                        endpoint: "https://test-receiver.example.org".to_string(),
+                        provider: Some("Test Receiver".to_string()),
+                        resource_types: vec![],
+                        capabilities: None,
+                        criteria: None,
+                        public_key: None,
+                    })
+                    .unwrap())
+                }
+                _ => Err("NOT_FOUND".to_string()),
+            }
+        }
+
+        async fn post(&self, url: &str, body: serde_json::Value) -> Result<String, String> {
+            match url {
+                "https://test-receiver.example.org/shares" => receive_share(
+                    &self.received_shares,
+                    &self.users,
+                    "test-receiver.example.org",
+                    serde_json::from_value(body).unwrap(),
+                )
+                .await
+                .map(|ok| serde_json::to_string(&ok).unwrap())
+                .map_err(|err| serde_json::to_string(&err).unwrap()),
+                _ => Err("NOT_FOUND".to_string()),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn send_receive_share() {
+        let http_client = TestClient::new();
+        let new_share = NewShare {
+            share_with: "recipient@test-receiver.example.org".to_string(),
+            name: "Test Share".to_string(),
+            description: None,
+            provider_id: "test".to_string(),
+            owner: "owner@test-provider.example.org".to_string(),
+            sender: "owner@test-provider.example.org".to_string(),
+            owner_display_name: None,
+            sender_display_name: None,
+            share_type: ocm_types::common::ShareType::User,
+            resource_type: "file".to_string(),
+            expiration: None,
+            code: Some("asdf".to_string()),
+            protocol: ocm_types::share::Protocol {
+                name: "multi".to_string(),
+                webdav: Some(ocm_types::share::WebDavProperties {
+                    uri: "example.org/".to_string(),
+                    shared_secret: Some("password".to_string()),
+                    permissions: vec![WebDavPermissions::Read],
+                    requirements: vec![],
+                }),
+                ..Default::default()
+            },
+        };
+
+        // check if share for non-existing recipient is rejected
+        send_share(&http_client, &http_client.sent_shares, new_share.clone())
+            .await
+            .expect_err("Share to non-existing recipient should be rejected");
+
+        http_client
+            .users
+            .insert(User {
+                id: "recipient".to_string(),
+                name: "Receiving Party".to_string(),
+            })
+            .await
+            .unwrap();
+        // check if share for recipient is successfully created
+        send_share(&http_client, &http_client.sent_shares, new_share.clone())
+            .await
+            .expect("Share should have been created");
+
+        // check if sent share is stored
+        let sent_share = http_client.sent_shares.get(&new_share.provider_id).await.expect("Sent share was not stored");
+        assert_eq!(new_share, sent_share);
+
+        // check if received share is stored
+        let received_share = http_client.received_shares.get(&new_share.provider_id).await.expect("Received share was not stored");
+        assert_eq!(new_share, received_share);
+    }
 }
