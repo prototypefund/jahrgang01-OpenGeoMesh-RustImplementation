@@ -85,9 +85,13 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
         // check if recipient exists
         user_repo.get(recipient_user_id).await.map_err(|e| match e {
             ocm_drivers::users::UserRepoError::NotFound => ocm_types::error::Error {
-                message: format!("User {recipient_user_id} does not exist at {fqdn}"),
-                validation_errors: vec![],
-            },
+                        message: format!("User {recipient_user_id} does not exist at {fqdn}"),
+                        validation_errors: vec![],
+                    },
+            ocm_drivers::users::UserRepoError::RepoAccessFailed => ocm_types::error::Error {
+                        message: "Failed to access users".to_string(),
+                        validation_errors: vec![],
+                    },
         })
     } else {
         Err(ocm_types::error::Error {

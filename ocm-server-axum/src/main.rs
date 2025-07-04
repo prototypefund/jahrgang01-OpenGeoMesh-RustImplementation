@@ -1,10 +1,18 @@
 use axum::Router;
-use ocm_drivers::{shares::InMemoryShareRepo, users::InMemoryUserRepo};
+#[cfg(feature = "unix-users")]
+use ocm_drivers::unix_users::UnixUserRepo;
+#[cfg(not(feature = "unix-users"))]
+use ocm_drivers::users::InMemoryUserRepo;
+use ocm_drivers::shares::InMemoryShareRepo;
 use ocm_server_axum::{discovery::discovery, notifications::notifications, shares::receiving_server};
 
 #[tokio::main]
 async fn main() {
+    #[cfg(not(feature = "unix-users"))]
     let users = InMemoryUserRepo::default();
+    #[cfg(feature = "unix-users")]
+    let users = UnixUserRepo::default();
+
     let sent_shares = InMemoryShareRepo::default();
     let received_shares = InMemoryShareRepo::default();
     let fqdn = "localhost:3000";

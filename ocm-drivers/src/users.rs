@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 #[derive(Debug, Clone, Default)]
@@ -32,7 +32,14 @@ pub trait UserRepo: Clone + Send + Sync {
 
 #[derive(Debug, Clone)]
 pub enum UserRepoError {
+    RepoAccessFailed,
     NotFound,
+}
+
+impl<T> From<PoisonError<T>> for UserRepoError {
+    fn from(_value: PoisonError<T>) -> Self {
+        Self::RepoAccessFailed
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -53,20 +60,18 @@ impl UserRepo for InMemoryUserRepo {
         &self,
         user_id: &str,
     ) -> Result<User, UserRepoError> {
-        Ok(self
+        self
             .map
-            .lock()
-            .unwrap()
+            .lock()?
             .get(user_id).cloned()
-            .ok_or(UserRepoError::NotFound))?
+            .ok_or(UserRepoError::NotFound)
     }
 
     async fn remove(&self, user_id: &str) -> Result<User, UserRepoError> {
-        Ok(self
+        self
             .map
-            .lock()
-            .unwrap()
+            .lock()?
             .remove(user_id)
-            .ok_or(UserRepoError::NotFound))?
+            .ok_or(UserRepoError::NotFound)
     }
 }
