@@ -40,7 +40,11 @@ pub async fn send_notification(
         .try_into()
         .map_err(NotificationError::InvalidOcmEndpoint)?;
 
-    let path = receiving_server_endpoint.path().to_string();
+    let path = receiving_server_endpoint
+        .path()
+        .strip_suffix("/")
+        .unwrap_or(receiving_server_endpoint.path())
+        .to_string();
     client
         .post(
             &Builder::from(receiving_server_endpoint)

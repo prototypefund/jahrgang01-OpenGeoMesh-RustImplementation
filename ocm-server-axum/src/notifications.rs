@@ -1,6 +1,6 @@
 use axum::{Json, Router, extract::State, routing::post};
 use http::StatusCode;
-use ocm_drivers::{shares::ShareRepo, users::UserRepo};
+use ocm_drivers::shares::ShareRepo;
 use ocm_types::{
     error::Error, notification::NewNotification
 };
@@ -13,7 +13,7 @@ pub struct AppState<S: ShareRepo> {
     received_shares: S,
 }
 
-pub fn notifications<S: ShareRepo + 'static, U: UserRepo + 'static>(sent_shares: S, received_shares: S) -> Router {
+pub fn notifications<S: ShareRepo + 'static>(sent_shares: S, received_shares: S) -> Router {
     let state = AppState{
         sent_shares,
         received_shares,

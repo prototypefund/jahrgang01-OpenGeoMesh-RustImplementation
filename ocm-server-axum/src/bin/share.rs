@@ -4,6 +4,7 @@ use http::Uri;
 use ocm_drivers::shares::InMemoryShareRepo;
 use ocm_types::share::{NewShare, WebDavPermissions};
 use opencloudmesh::common::HttpClient;
+use opencloudmesh::discovery::discover;
 use opencloudmesh::share::send_share;
 
 #[tokio::main]
@@ -11,7 +12,7 @@ async fn main() {
     let args: Vec<String> = env::args().collect();
 
     let target = if let Some(target) = args.get(1) {
-        Uri::try_from(target).map(|uri| uri.authority().expect("Invalid target!").to_string()).expect("Invalid target!")
+        Uri::try_from(target).expect("Invalid target!")
     } else {
         eprintln!("No recipient provided!");
         exit(1);
@@ -19,7 +20,7 @@ async fn main() {
 
 
     let new_share = NewShare {
-        share_with: target,
+        share_with: target.authority().expect("Invalid target!").to_string(),
         name: "Test Share".to_string(),
         description: None,
         provider_id: "test".to_string(),
@@ -43,7 +44,8 @@ async fn main() {
         },
     };
 
-    let share_response = send_share(&ReqwestClient, &InMemoryShareRepo::default(), new_share).await;
+    let receiving_server = discover(&ReqwestClient, &target).await.expect("Discovery failed!");
+    let share_response = send_share(&ReqwestClient, &InMemoryShareRepo::default(), &receiving_server, new_share).await;
     println!("{:#?}", share_response);
 }
 
@@ -69,8 +71,8 @@ impl HttpClient for ReqwestClient {
             .send()
             .await
             .map_err(|e| e.to_string())?
-            // .error_for_status()
-            // .map_err(|e| e.to_string())?
+            .error_for_status()
+            .map_err(|e| e.to_string())?
             .text()
             .await
             .map_err(|e| e.to_string())

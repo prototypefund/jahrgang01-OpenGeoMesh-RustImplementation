@@ -8,7 +8,7 @@ use ocm_types::{
 use opencloudmesh::share::{receive_share, SHARE_ENDPOINT};
 
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct AppState<S: ShareRepo, U: UserRepo> {
     shares: S,
     users: U,
@@ -30,8 +30,10 @@ pub async fn handler<S: ShareRepo, U: UserRepo>(
     State(state): State<AppState<S, U>>,
     Json(new_share): Json<NewShare>,
 ) -> Result<(StatusCode, Json<ShareCreationResponse>), (StatusCode, Json<Error>)> {
-    receive_share(&state.shares, &state.users, state.fqdn, new_share)
+    let res = receive_share(&state.shares, &state.users, state.fqdn, new_share)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(e)))
-        .map(|resp| (StatusCode::CREATED, Json(resp)))
+        .map(|resp| (StatusCode::CREATED, Json(resp)));
+    println!("{:?}", &res);
+    res
 }

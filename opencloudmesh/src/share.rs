@@ -12,14 +12,12 @@ use ocm_drivers::{
 };
 use ocm_types::{
     common::ShareType,
+    discovery::Discovery,
     error::Error,
     share::{NewShare, ShareCreationResponse},
 };
 
-use crate::{
-    common::HttpClient,
-    discovery::{DiscoveryError, discover},
-};
+use crate::{common::HttpClient, discovery::DiscoveryError};
 
 pub const SHARE_ENDPOINT: &str = "/shares";
 
@@ -31,7 +29,7 @@ pub enum ShareError {
     VersionCompatiblity(String),
     RequestError(String),
     StoringShareFailed(ShareRepoError),
-    InvalidShareWith(InvalidUri),
+    InvalidShareWith(String),
 }
 
 impl From<DiscoveryError> for ShareError {
@@ -61,6 +59,7 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     fqdn: &str,
     new_share: NewShare,
 ) -> Result<ShareCreationResponse, Error> {
+    // TODO return correct status code
     // check if
     // TODO the HTTP Signature is missing
     // TODO the HTTP Signature is not valid
@@ -82,23 +81,20 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
             validation_errors: vec![],
         })?;
 
-    if new_share.share_type == ShareType::User {
+    let recipient = if new_share.share_type == ShareType::User {
         // check if recipient exists
-        user_repo
-            .get(recipient_user_id)
-            .await
-            .map_err(|e| match e {
-                ocm_drivers::users::UserRepoError::NotFound => ocm_types::error::Error {
-                    message: format!("User {recipient_user_id} does not exist at {fqdn}"),
-                    validation_errors: vec![],
-                },
-            })?;
+        user_repo.get(recipient_user_id).await.map_err(|e| match e {
+            ocm_drivers::users::UserRepoError::NotFound => ocm_types::error::Error {
+                message: format!("User {recipient_user_id} does not exist at {fqdn}"),
+                validation_errors: vec![],
+            },
+        })
     } else {
         Err(ocm_types::error::Error {
             message: "Currently only share type user is supported!".to_string(),
             validation_errors: vec![],
-        })?;
-    };
+        })?
+    }?;
 
     // TODO check if recipient may recieve shares
 
@@ -114,7 +110,7 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     // to accept / reject share)
 
     Ok(ShareCreationResponse {
-        recipient_display_name: None,
+        recipient_display_name: Some(recipient.name),
     })
 }
 
@@ -130,6 +126,7 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
 pub async fn send_share<S: ShareRepo>(
     client: &impl HttpClient,
     share_repo: &S,
+    receiving_server: &Discovery,
     mut new_share: NewShare,
 ) -> Result<ShareCreationResponse, ShareError> {
     // * if the Receiving Server is trusted
@@ -141,16 +138,28 @@ pub async fn send_share<S: ShareRepo>(
     // * if so, which version and with which optional functionality
     // * at which URL
     // * the public key the Receiving Server will use for HTTP Signatures (if any)
-    let receiving_server = discover(
-        client,
-        &Uri::try_from(&new_share.share_with).map_err(ShareError::InvalidShareWith)?,
-    )
-    .await?;
     let receiving_server_endpoint: Uri = receiving_server
         .endpoint
         .as_str()
         .try_into()
         .map_err(ShareError::InvalidOcmEndpoint)?;
+
+    // TODO decide if this check is actually necessary or complicates webfinger redirect setups
+    if !new_share.share_with.ends_with(
+        receiving_server_endpoint
+            .authority()
+            .map(|host| host.as_str())
+            .unwrap_or(""),
+    ) {
+        Err(ShareError::InvalidShareWith(format!(
+            "FQDN of shareWith must match receving server: {} <-> {}",
+            receiving_server_endpoint
+                .authority()
+                .map(|host| host.as_str())
+                .unwrap_or(""),
+            new_share.share_with
+        )))?
+    }
 
     if !receiving_server.enabled {
         Err(ShareError::RecievingServerNotEnabled)?
@@ -159,7 +168,7 @@ pub async fn send_share<S: ShareRepo>(
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
     // shares to "legacy webdav" shares for v1.0
     // TODO should this be done here or left to the caller?
-    try_convert_to_legacy_share(&mut new_share, &receiving_server)?;
+    try_convert_to_legacy_share(&mut new_share, receiving_server)?;
 
     // To create a Share, the Sending Server SHOULD make a HTTP POST request
 
@@ -168,8 +177,15 @@ pub async fn send_share<S: ShareRepo>(
     // * its request body containing a JSON document representing an object with the fields as described below
     // TODO * using TLS
     // * using [httpsig](https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12)
-    let scheme = receiving_server_endpoint.scheme_str().unwrap_or("https").to_owned();
-    let path = receiving_server_endpoint.path().to_string();
+    let scheme = receiving_server_endpoint
+        .scheme_str()
+        .unwrap_or("https")
+        .to_owned();
+    let path = receiving_server_endpoint
+        .path()
+        .strip_suffix("/")
+        .unwrap_or(receiving_server_endpoint.path())
+        .to_string();
     let resp = client
         .post(
             &Builder::from(receiving_server_endpoint)
@@ -181,7 +197,7 @@ pub async fn send_share<S: ShareRepo>(
         )
         .await
         .map_err(ShareError::RequestError)?;
-    dbg!(&resp);
+
     let share_creation_response: ShareCreationResponse =
         serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))?;
 
@@ -230,16 +246,14 @@ mod tests {
     use super::*;
 
     struct TestClient<U: UserRepo, R: ShareRepo, S: ShareRepo> {
-        pub discovery: Discovery,
         pub users: U,
         pub received_shares: R,
         pub sent_shares: S,
     }
 
     impl TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
-        fn new(discovery: Discovery) -> Self {
+        fn new() -> Self {
             Self {
-                discovery,
                 users: InMemoryUserRepo::default(),
                 received_shares: InMemoryShareRepo::default(),
                 sent_shares: InMemoryShareRepo::default(),
@@ -248,13 +262,9 @@ mod tests {
     }
 
     impl HttpClient for TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
-        async fn get(&self, url: &Uri) -> Result<String, String> {
-            match url.to_string().as_str() {
-                "https://test-receiver.example.org/.well-known/ocm" => {
-                    Ok(serde_json::to_string(&self.discovery).unwrap())
-                }
-                _ => Err("NOT_FOUND".to_string()),
-            }
+        async fn get(&self, _url: &Uri) -> Result<String, String> {
+            println!("Sharing tests should not require discovery");
+            Err("NOT_FOUND".to_string())
         }
 
         async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
@@ -275,7 +285,6 @@ mod tests {
 
     #[tokio::test]
     async fn send_receive_share_with_endpoint_scheme() {
-
         let discovery = Discovery {
             enabled: true,
             api_version: "1.2.0".to_string(),
@@ -286,13 +295,12 @@ mod tests {
             criteria: None,
             public_key: None,
         };
-        let http_client = TestClient::new(discovery);
-        send_receive_share(http_client).await;
+        let http_client = TestClient::new();
+        send_receive_share(http_client, &discovery).await;
     }
-    
+
     #[tokio::test]
     async fn send_receive_share_without_endpoint_scheme() {
-
         let discovery = Discovery {
             enabled: true,
             api_version: "1.2.0".to_string(),
@@ -303,11 +311,14 @@ mod tests {
             criteria: None,
             public_key: None,
         };
-        let http_client = TestClient::new(discovery);
-        send_receive_share(http_client).await;
+        let http_client = TestClient::new();
+        send_receive_share(http_client, &discovery).await;
     }
 
-    async fn send_receive_share(http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo>) {
+    async fn send_receive_share(
+        http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo>,
+        receiving_server: &Discovery,
+    ) {
         let new_share = NewShare {
             share_with: "recipient@test-receiver.example.org".to_string(),
             name: "Test Share".to_string(),
@@ -334,9 +345,14 @@ mod tests {
         };
 
         // check if share for non-existing recipient is rejected
-        send_share(&http_client, &http_client.sent_shares, new_share.clone())
-            .await
-            .expect_err("Share to non-existing recipient should be rejected");
+        send_share(
+            &http_client,
+            &http_client.sent_shares,
+            receiving_server,
+            new_share.clone(),
+        )
+        .await
+        .expect_err("Share to non-existing recipient should be rejected");
 
         http_client
             .users
@@ -347,9 +363,14 @@ mod tests {
             .await
             .unwrap();
         // check if share for recipient is successfully created
-        send_share(&http_client, &http_client.sent_shares, new_share.clone())
-            .await
-            .expect("Share should have been created");
+        send_share(
+            &http_client,
+            &http_client.sent_shares,
+            receiving_server,
+            new_share.clone(),
+        )
+        .await
+        .expect("Share should have been created");
 
         // check if sent share is stored
         let sent_share = http_client

@@ -7,7 +7,7 @@ pub fn discovery(fqdn: &str) -> Router {
     let state = Discovery {
         enabled: true,
         api_version: "1.2.0-wip".to_string(),
-        endpoint: format!("https://{fqdn}"),
+        endpoint: format!("http://{fqdn}"),
         provider: None,
         resource_types: vec![],
         capabilities: None,
