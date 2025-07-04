@@ -2,6 +2,10 @@
 // 2. send a NewShare Object to the consumer
 // 3. Receive response
 
+use http::{
+    Uri,
+    uri::{Builder, InvalidUri},
+};
 use ocm_drivers::{
     shares::{ShareRepo, ShareRepoError},
     users::UserRepo,
@@ -17,13 +21,17 @@ use crate::{
     discovery::{DiscoveryError, discover},
 };
 
+pub const SHARE_ENDPOINT: &str = "/shares";
+
 #[derive(Debug)]
 pub enum ShareError {
     DiscoveryFailed(DiscoveryError),
+    InvalidOcmEndpoint(InvalidUri),
     RecievingServerNotEnabled,
     VersionCompatiblity(String),
     RequestError(String),
     StoringShareFailed(ShareRepoError),
+    InvalidShareWith(InvalidUri),
 }
 
 impl From<DiscoveryError> for ShareError {
@@ -133,7 +141,16 @@ pub async fn send_share<S: ShareRepo>(
     // * if so, which version and with which optional functionality
     // * at which URL
     // * the public key the Receiving Server will use for HTTP Signatures (if any)
-    let receiving_server = discover(client, &new_share.share_with).await?;
+    let receiving_server = discover(
+        client,
+        &Uri::try_from(&new_share.share_with).map_err(ShareError::InvalidShareWith)?,
+    )
+    .await?;
+    let receiving_server_endpoint: Uri = receiving_server
+        .endpoint
+        .as_str()
+        .try_into()
+        .map_err(ShareError::InvalidOcmEndpoint)?;
 
     if !receiving_server.enabled {
         Err(ShareError::RecievingServerNotEnabled)?
@@ -151,15 +168,20 @@ pub async fn send_share<S: ShareRepo>(
     // * its request body containing a JSON document representing an object with the fields as described below
     // TODO * using TLS
     // * using [httpsig](https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12)
+    let scheme = receiving_server_endpoint.scheme_str().unwrap_or("https").to_owned();
+    let path = receiving_server_endpoint.path().to_string();
     let resp = client
         .post(
-            // TODO proper url construction
-            &format!("{}/shares", receiving_server.endpoint),
+            &Builder::from(receiving_server_endpoint)
+                .scheme(scheme.as_str())
+                .path_and_query(path + SHARE_ENDPOINT)
+                .build()
+                .unwrap(),
             serde_json::to_value(&new_share).unwrap(),
         )
         .await
         .map_err(ShareError::RequestError)?;
-
+    dbg!(&resp);
     let share_creation_response: ShareCreationResponse =
         serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))?;
 
@@ -198,6 +220,7 @@ fn try_convert_to_legacy_share(
 
 #[cfg(test)]
 mod tests {
+    use http::Uri;
     use ocm_drivers::{
         shares::InMemoryShareRepo,
         users::{InMemoryUserRepo, User},
@@ -207,14 +230,16 @@ mod tests {
     use super::*;
 
     struct TestClient<U: UserRepo, R: ShareRepo, S: ShareRepo> {
+        pub discovery: Discovery,
         pub users: U,
         pub received_shares: R,
         pub sent_shares: S,
     }
 
     impl TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
-        fn new() -> Self {
+        fn new(discovery: Discovery) -> Self {
             Self {
+                discovery,
                 users: InMemoryUserRepo::default(),
                 received_shares: InMemoryShareRepo::default(),
                 sent_shares: InMemoryShareRepo::default(),
@@ -223,27 +248,17 @@ mod tests {
     }
 
     impl HttpClient for TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
-        async fn get(&self, url: &str) -> Result<String, String> {
-            match url {
+        async fn get(&self, url: &Uri) -> Result<String, String> {
+            match url.to_string().as_str() {
                 "https://test-receiver.example.org/.well-known/ocm" => {
-                    Ok(serde_json::to_string(&Discovery {
-                        enabled: true,
-                        api_version: "1.2.0".to_string(),
-                        endpoint: "https://test-receiver.example.org".to_string(),
-                        provider: Some("Test Receiver".to_string()),
-                        resource_types: vec![],
-                        capabilities: None,
-                        criteria: None,
-                        public_key: None,
-                    })
-                    .unwrap())
+                    Ok(serde_json::to_string(&self.discovery).unwrap())
                 }
                 _ => Err("NOT_FOUND".to_string()),
             }
         }
 
-        async fn post(&self, url: &str, body: serde_json::Value) -> Result<String, String> {
-            match url {
+        async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
+            match url.to_string().as_str() {
                 "https://test-receiver.example.org/shares" => receive_share(
                     &self.received_shares,
                     &self.users,
@@ -259,8 +274,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn send_receive_share() {
-        let http_client = TestClient::new();
+    async fn send_receive_share_with_endpoint_scheme() {
+
+        let discovery = Discovery {
+            enabled: true,
+            api_version: "1.2.0".to_string(),
+            endpoint: "https://test-receiver.example.org".to_string(),
+            provider: Some("Test Receiver".to_string()),
+            resource_types: vec![],
+            capabilities: None,
+            criteria: None,
+            public_key: None,
+        };
+        let http_client = TestClient::new(discovery);
+        send_receive_share(http_client).await;
+    }
+    
+    #[tokio::test]
+    async fn send_receive_share_without_endpoint_scheme() {
+
+        let discovery = Discovery {
+            enabled: true,
+            api_version: "1.2.0".to_string(),
+            endpoint: "test-receiver.example.org".to_string(),
+            provider: Some("Test Receiver".to_string()),
+            resource_types: vec![],
+            capabilities: None,
+            criteria: None,
+            public_key: None,
+        };
+        let http_client = TestClient::new(discovery);
+        send_receive_share(http_client).await;
+    }
+
+    async fn send_receive_share(http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo>) {
         let new_share = NewShare {
             share_with: "recipient@test-receiver.example.org".to_string(),
             name: "Test Share".to_string(),

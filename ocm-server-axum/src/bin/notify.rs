@@ -1,5 +1,6 @@
 use std::{env, process::exit};
 
+use http::Uri;
 use ocm_types::notification::NewNotification;
 use opencloudmesh::common::HttpClient;
 use opencloudmesh::notifications::send_notification;
@@ -10,7 +11,7 @@ async fn main() {
     let args: Vec<String> = env::args().collect();
 
     let target = if let Some(target) = args.get(1) {
-        target
+        target.try_into().expect("Invalid target!")
     } else {
         eprintln!("No recipient provided!");
         exit(1);
@@ -31,16 +32,16 @@ async fn main() {
         notification: Some(json!({"sharedSecret":"password"})),
     };
 
-    let notification_response = send_notification(&ReqwestClient, target, notification).await;
+    let notification_response = send_notification(&ReqwestClient, &target, notification).await;
     println!("{:#?}", notification_response);
 }
 
 struct ReqwestClient;
 
 impl HttpClient for ReqwestClient {
-    async fn get(&self, url: &str) -> Result<String, String> {
+    async fn get(&self, url: &Uri) -> Result<String, String> {
         // FIXME errors
-        reqwest::get(url)
+        reqwest::get(url.to_string())
             .await
             .map_err(|e| e.to_string())?
             .text()
@@ -48,10 +49,10 @@ impl HttpClient for ReqwestClient {
             .map_err(|e| e.to_string())
     }
 
-    async fn post(&self, url: &str, body: serde_json::Value) -> Result<String, String> {
+    async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
         let client = reqwest::Client::new();
         client
-            .post(url)
+            .post(url.to_string())
             .header("Content-Type", "application/json")
             .body(body.to_string())
             .send()

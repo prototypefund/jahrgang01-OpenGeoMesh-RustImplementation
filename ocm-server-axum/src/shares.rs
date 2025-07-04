@@ -5,7 +5,7 @@ use ocm_types::{
     error::Error,
     share::{NewShare, ShareCreationResponse},
 };
-use opencloudmesh::share::receive_share;
+use opencloudmesh::share::{receive_share, SHARE_ENDPOINT};
 
 
 #[derive(Debug, Clone, Default)]
@@ -22,7 +22,7 @@ pub fn receiving_server<S: ShareRepo + 'static, U: UserRepo + 'static>(shares: S
         fqdn
     };
     Router::new()
-        .route("/shares", post(handler))
+        .route(SHARE_ENDPOINT, post(handler))
         .with_state(state)
 }
 

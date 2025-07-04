@@ -1,5 +1,6 @@
 use std::{env, process::exit};
 
+use http::Uri;
 use ocm_drivers::shares::InMemoryShareRepo;
 use ocm_types::share::{NewShare, WebDavPermissions};
 use opencloudmesh::common::HttpClient;
@@ -10,7 +11,7 @@ async fn main() {
     let args: Vec<String> = env::args().collect();
 
     let target = if let Some(target) = args.get(1) {
-        target
+        Uri::try_from(target).map(|uri| uri.authority().expect("Invalid target!").to_string()).expect("Invalid target!")
     } else {
         eprintln!("No recipient provided!");
         exit(1);
@@ -18,7 +19,7 @@ async fn main() {
 
 
     let new_share = NewShare {
-        share_with: target.to_string(),
+        share_with: target,
         name: "Test Share".to_string(),
         description: None,
         provider_id: "test".to_string(),
@@ -49,9 +50,9 @@ async fn main() {
 struct ReqwestClient;
 
 impl HttpClient for ReqwestClient {
-    async fn get(&self, url: &str) -> Result<String, String> {
+    async fn get(&self, url: &Uri) -> Result<String, String> {
         // FIXME errors
-        reqwest::get(url)
+        reqwest::get(url.to_string())
             .await
             .map_err(|e| e.to_string())?
             .text()
@@ -59,10 +60,10 @@ impl HttpClient for ReqwestClient {
             .map_err(|e| e.to_string())
     }
 
-    async fn post(&self, url: &str, body: serde_json::Value) -> Result<String, String> {
+    async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
         let client = reqwest::Client::new();
         client
-            .post(url)
+            .post(url.to_string())
             .header("Content-Type", "application/json")
             .body(body.to_string())
             .send()

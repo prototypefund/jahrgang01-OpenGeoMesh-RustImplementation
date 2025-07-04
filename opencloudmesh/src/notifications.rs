@@ -1,4 +1,4 @@
-use http::StatusCode;
+use http::{uri::{Builder, InvalidUri}, StatusCode, Uri};
 use ocm_drivers::shares::ShareRepo;
 use ocm_types::{error::Error, notification::NewNotification};
 
@@ -7,9 +7,12 @@ use crate::{
     discovery::{DiscoveryError, discover},
 };
 
+pub const NOTIFICATION_ENDPOINT: &str = "/notifications";
+
 #[derive(Debug)]
 pub enum NotificationError {
     DiscoveryFailed(DiscoveryError),
+    InvalidOcmEndpoint(InvalidUri),
     SerdeError(serde_json::Error),
     RequestError(String),
 }
@@ -28,14 +31,22 @@ impl From<DiscoveryError> for NotificationError {
 
 pub async fn send_notification(
     client: &impl HttpClient,
-    destination_fqdn: &str,
+    destination_fqdn: &Uri,
     notification: NewNotification,
 ) -> Result<String, NotificationError> {
     let receiving_server = discover(client, destination_fqdn).await?;
+    let receiving_server_endpoint: Uri = receiving_server
+        .endpoint.as_str()
+        .try_into()
+        .map_err(NotificationError::InvalidOcmEndpoint)?;
 
+    let path = receiving_server_endpoint.path().to_string();
     client
         .post(
-            &format!("{}/notifications", receiving_server.endpoint),
+            &Builder::from(receiving_server_endpoint)
+                .path_and_query(path + NOTIFICATION_ENDPOINT)
+                .build()
+                .unwrap(),
             serde_json::to_value(notification)?,
         )
         .await
@@ -124,6 +135,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
 
 #[cfg(test)]
 mod tests {
+    use http::Uri;
     use ocm_drivers::shares::InMemoryShareRepo;
     use ocm_types::{discovery::Discovery, share::{NewShare, WebDavPermissions}};
 
@@ -145,8 +157,8 @@ mod tests {
     }
 
     impl HttpClient for TestClient<InMemoryShareRepo, InMemoryShareRepo> {
-        async fn get(&self, url: &str) -> Result<String, String> {
-            match url {
+        async fn get(&self, url: &Uri) -> Result<String, String> {
+            match url.to_string().as_str() {
                 "https://test-receiver.example.org/.well-known/ocm" => {
                     Ok(serde_json::to_string(&Discovery {
                         enabled: true,
@@ -177,8 +189,8 @@ mod tests {
             }
         }
 
-        async fn post(&self, url: &str, body: serde_json::Value) -> Result<String, String> {
-            match url {
+        async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
+            match url.to_string().as_str() {
                 "https://test-receiver.example.org/notifications" => receive_notification(
                     &self.sent_shares,
                     &self.received_shares,
@@ -214,7 +226,7 @@ mod tests {
         // check if notification SHARE_DECLINED failes if notification does not exist
         send_notification(
             &client,
-            "test-provider.example.org",
+            &"test-provider.example.org".try_into().unwrap(),
             notification_share_declined.clone(),
         )
         .await
@@ -249,7 +261,7 @@ mod tests {
         client.sent_shares.insert(new_share).await.unwrap();
         send_notification(
             &client,
-            "test-provider.example.org",
+            &"test-provider.example.org".try_into().unwrap(),
             notification_share_declined,
         )
         .await.expect("Notification should have been successful");

@@ -4,7 +4,7 @@ use ocm_drivers::{shares::ShareRepo, users::UserRepo};
 use ocm_types::{
     error::Error, notification::NewNotification
 };
-use opencloudmesh::notifications::receive_notification;
+use opencloudmesh::notifications::{receive_notification, NOTIFICATION_ENDPOINT};
 
 
 #[derive(Debug, Clone, Default)]
@@ -19,7 +19,7 @@ pub fn notifications<S: ShareRepo + 'static, U: UserRepo + 'static>(sent_shares:
         received_shares,
     };
     Router::new()
-        .route("/shares", post(handler))
+        .route(NOTIFICATION_ENDPOINT, post(handler))
         .with_state(state)
 }
 

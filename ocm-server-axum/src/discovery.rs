@@ -1,5 +1,6 @@
 use axum::{extract::State, response::IntoResponse, routing::get, Json, Router};
 use ocm_types::discovery::Discovery;
+use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 
 pub fn discovery(fqdn: &str) -> Router {
     // TODO this should be generated from config
@@ -15,8 +16,8 @@ pub fn discovery(fqdn: &str) -> Router {
     };
 
     Router::new()
-        .route("/.well-known/ocm", get(handler))
-        .route("/ocm-provider", get(handler))
+        .route(DISCOVERY_ENDPOINT, get(handler))
+        .route(LEGACY_DISCOVERY_ENDPOINT, get(handler))
         .with_state(state)
 }
 
