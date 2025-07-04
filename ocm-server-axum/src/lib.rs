@@ -1,2 +1,3 @@
-pub mod discoverable_server;
-pub mod receiving_server;
+pub mod discovery;
+pub mod shares;
+pub mod notifications;

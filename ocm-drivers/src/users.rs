@@ -9,7 +9,7 @@ pub struct User{
     pub name: String,
 }
 
-pub trait UserRepo: Send + Sync {
+pub trait UserRepo: Clone + Send + Sync {
     fn insert(
         &self,
         user: User,

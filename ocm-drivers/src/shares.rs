@@ -5,7 +5,7 @@ use std::{
 
 use ocm_types::share::NewShare;
 
-pub trait ShareRepo: Send + Sync {
+pub trait ShareRepo: Clone + Send + Sync {
     fn insert(
         &self,
         share: NewShare,
@@ -16,6 +16,12 @@ pub trait ShareRepo: Send + Sync {
         &self,
         provider_id: &str,
     ) -> impl std::future::Future<Output = Result<NewShare, ShareRepoError>>
+    + std::marker::Send
+    + std::marker::Sized;
+    fn get_by_sender(
+        &self,
+        recipient: &str,
+    ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     fn remove(
@@ -45,14 +51,26 @@ impl ShareRepo for InMemoryShareRepo {
             // FIXME the share id should contain the provider_fqdn
             .insert(share.provider_id.clone(), share))
     }
-    
+
     async fn get(&self, provider_id: &str) -> Result<NewShare, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
-            .get(provider_id).cloned()
+            .get(provider_id)
+            .cloned()
             .ok_or(ShareRepoError::NotFound))?
+    }
+
+    async fn get_by_sender(&self, recipient: &str) -> Result<Vec<NewShare>, ShareRepoError> {
+        Ok(self
+            .map
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|share| share.sender == recipient)
+            .cloned()
+            .collect())
     }
 
     async fn remove(&self, provider_id: &str) -> Result<NewShare, ShareRepoError> {

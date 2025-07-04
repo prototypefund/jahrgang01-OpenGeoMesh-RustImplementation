@@ -2,8 +2,12 @@
 // 2. send a NewShare Object to the consumer
 // 3. Receive response
 
-use ocm_drivers::{shares::{ShareRepo, ShareRepoError}, users::UserRepo};
+use ocm_drivers::{
+    shares::{ShareRepo, ShareRepoError},
+    users::UserRepo,
+};
 use ocm_types::{
+    common::ShareType,
     error::Error,
     share::{NewShare, ShareCreationResponse},
 };
@@ -53,6 +57,7 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     // TODO the HTTP Signature is missing
     // TODO the HTTP Signature is not valid
     // TODO no keypair is trusted or discoverable from the FQDN part of the sender field in the request body
+    // TODO check if receiver supports share type
     // TODO the keypair used to generate the HTTP Signature doesn't match the one trusted or discoverable from the FQDN part of the sender field in the request body
     // TODO the Sending Server is denylisted
     // TODO the Sending Server is not allowlisted
@@ -68,16 +73,24 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
             message: "INVALID_SHARE_WITH".to_string(),
             validation_errors: vec![],
         })?;
-    // check if recipient exists
-    user_repo
-        .get(recipient_user_id)
-        .await
-        .map_err(|e| match e {
-            ocm_drivers::users::UserRepoError::NotFound => ocm_types::error::Error {
-                message: "USER_NOT_FOUND".to_string(),
-                validation_errors: vec![],
-            },
+
+    if new_share.share_type == ShareType::User {
+        // check if recipient exists
+        user_repo
+            .get(recipient_user_id)
+            .await
+            .map_err(|e| match e {
+                ocm_drivers::users::UserRepoError::NotFound => ocm_types::error::Error {
+                    message: format!("User {recipient_user_id} does not exist at {fqdn}"),
+                    validation_errors: vec![],
+                },
+            })?;
+    } else {
+        Err(ocm_types::error::Error {
+            message: "Currently only share type user is supported!".to_string(),
+            validation_errors: vec![],
         })?;
+    };
 
     // TODO check if recipient may recieve shares
 
@@ -88,6 +101,9 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
             validation_errors: vec![],
         },
     })?;
+
+    // TODO receiving party notification (inform recipient about received share, optional decision
+    // to accept / reject share)
 
     Ok(ShareCreationResponse {
         recipient_display_name: None,
@@ -144,9 +160,10 @@ pub async fn send_share<S: ShareRepo>(
         .await
         .map_err(ShareError::RequestError)?;
 
-    let share_creation_response: ShareCreationResponse = serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))?;
+    let share_creation_response: ShareCreationResponse =
+        serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))?;
 
-    // store the created share 
+    // store the created share
     share_repo.insert(new_share).await?;
 
     Ok(share_creation_response)
@@ -288,11 +305,19 @@ mod tests {
             .expect("Share should have been created");
 
         // check if sent share is stored
-        let sent_share = http_client.sent_shares.get(&new_share.provider_id).await.expect("Sent share was not stored");
+        let sent_share = http_client
+            .sent_shares
+            .get(&new_share.provider_id)
+            .await
+            .expect("Sent share was not stored");
         assert_eq!(new_share, sent_share);
 
         // check if received share is stored
-        let received_share = http_client.received_shares.get(&new_share.provider_id).await.expect("Received share was not stored");
+        let received_share = http_client
+            .received_shares
+            .get(&new_share.provider_id)
+            .await
+            .expect("Received share was not stored");
         assert_eq!(new_share, received_share);
     }
 }

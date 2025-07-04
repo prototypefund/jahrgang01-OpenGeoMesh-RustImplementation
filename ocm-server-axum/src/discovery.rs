@@ -1,12 +1,12 @@
 use axum::{extract::State, response::IntoResponse, routing::get, Json, Router};
 use ocm_types::discovery::Discovery;
 
-pub fn discovery() -> Router {
+pub fn discovery(fqdn: &str) -> Router {
     // TODO this should be generated from config
     let state = Discovery {
         enabled: true,
         api_version: "1.2.0-wip".to_string(),
-        endpoint: "http://localhost:3000".to_string(),
+        endpoint: format!("https://{fqdn}"),
         provider: None,
         resource_types: vec![],
         capabilities: None,
