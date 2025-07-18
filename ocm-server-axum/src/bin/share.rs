@@ -56,10 +56,10 @@ impl HttpClient for ReqwestClient {
         // FIXME errors
         reqwest::get(url.to_string())
             .await
-            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{:?}", e))?
             .text()
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| format!("{:?}", e))
     }
 
     async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {

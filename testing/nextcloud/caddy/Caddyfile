@@ -1,0 +1,4 @@
+192.168.178.22 localhost caddy {
+  reverse_proxy 192.168.178.22:3000
+  tls internal
+}
