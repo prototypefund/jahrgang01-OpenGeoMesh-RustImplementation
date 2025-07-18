@@ -1,5 +1,5 @@
-use axum::{routing::get, Json, Router};
-use http::{HeaderName, HeaderValue, header::CONTENT_TYPE};
+use axum::{Json, Router, error_handling::HandleErrorLayer, routing::get};
+use http::StatusCode;
 use ocm_drivers::shares::InMemoryShareRepo;
 #[cfg(feature = "unix-users")]
 use ocm_drivers::unix_users::UnixUserRepo;
@@ -10,6 +10,7 @@ use ocm_server_axum::{
 };
 use serde_json::json;
 use tower::ServiceBuilder;
+use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -38,42 +39,58 @@ async fn main() {
 
     let sent_shares = InMemoryShareRepo::default();
     let received_shares = InMemoryShareRepo::default();
-    // let fqdn = "localhost:3000";
-    let fqdn = "caddy";
+
+    // TODO this should be taken from some config
+    let trusted_fqdns = vec![
+        "caddy".to_string(),
+        "localhost:3000".to_string(),
+        "127.0.0.1:3000".to_string(),
+    ];
+    let handle_error_layer = HandleErrorLayer::new(handle_box_error);
+    let allowed_hosts_layer: AllowedHostLayer<String, String> =
+        tower_allowed_hosts::AllowedHostLayer::default().extend_hosts(trusted_fqdns);
+    let layer = ServiceBuilder::new()
+        .layer(handle_error_layer)
+        .layer(allowed_hosts_layer);
+    // TODO this should be set in config and default to https
+    let scheme = "http";
+
     let app = Router::new()
-        .merge(discovery(fqdn))
-        .merge(receiving_server(
-            received_shares.clone(),
-            users.clone(),
-            fqdn,
-        ))
+        .merge(discovery(scheme))
+        .merge(receiving_server(received_shares.clone(), users.clone()))
         .merge(notifications(sent_shares, received_shares.clone()))
         // TODO this is necessary to support http with nextcloud??
         .nest(
             "/ocs/v2.php/cloud",
-            receiving_server(received_shares.clone(), users, fqdn),
-        ).route("/status.php", get(|| async {Json(json!({
-            "installed":true,
-            "maintenance":false,
-            "needsDbUpgrade":false,
-            "version":"31.0.6.2",
-            "versionstring":"31.0.6",
-            "edition":"",
-            "productname":"Nextcloud",
-            "extendedSupport":false
-        }))}));
-    // .layer(
-    //     // default Content-Type to application/json if missing (e.g. from Nextcloud)
-    //     ServiceBuilder::new().map_request(|mut req: http::Request<axum::body::Body>| {
-    //         // if !req.headers().contains_key(CONTENT_TYPE) {
-    //             req.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    //         // };
-    //         req
-    //     }),
-    // );
+            receiving_server(received_shares.clone(), users),
+        )
+        .route(
+            "/status.php",
+            get(|| async {
+                Json(json!({
+                    "installed":true,
+                    "maintenance":false,
+                    "needsDbUpgrade":false,
+                    "version":"31.0.6.2",
+                    "versionstring":"31.0.6",
+                    "edition":"",
+                    "productname":"Nextcloud",
+                    "extendedSupport":false
+                }))
+            }),
+        )
+        .layer(layer);
+
     #[cfg(feature = "tracing")]
     let app = app.layer(tower_http::trace::TraceLayer::new_for_http());
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
+}
+
+async fn handle_box_error(err: tower::BoxError) -> (StatusCode, String) {
+    if err.is::<tower_allowed_hosts::error::Error>() {
+        return (StatusCode::BAD_REQUEST, err.to_string());
+    }
+    (StatusCode::INTERNAL_SERVER_ERROR, "".to_string())
 }
