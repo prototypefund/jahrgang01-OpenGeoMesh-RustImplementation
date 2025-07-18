@@ -78,8 +78,7 @@ pub struct PublicKey {
     /// unique id of the key in URI format. The hostname set the origin
     /// of the request and MUST be identical to the current discovery endpoint.
     /// example: https://my-cloud-storage.org/ocm#signature
-    #[serde(alias = "keyId")] // used by Nextcloud
-    pub id: String,
+    pub key_id: String,
     /// PEM-encoded version of the public key.
     /// example:
     ///  -----BEGIN PUBLIC KEY-----
