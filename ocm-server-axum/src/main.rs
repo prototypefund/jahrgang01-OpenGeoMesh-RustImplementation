@@ -54,15 +54,17 @@ async fn main() {
         .layer(allowed_hosts_layer);
     // TODO this should be set in config and default to https
     let scheme = "http";
+    // TODO this should be taken from some config
+    let require_signature = true;
 
     let app = Router::new()
-        .merge(discovery(scheme))
-        .merge(receiving_server(received_shares.clone(), users.clone()))
+        .merge(discovery(scheme, require_signature).await)
+        .merge(receiving_server(received_shares.clone(), users.clone(), require_signature))
         .merge(notifications(sent_shares, received_shares.clone()))
         // TODO this is necessary to support http with nextcloud??
         .nest(
             "/ocs/v2.php/cloud",
-            receiving_server(received_shares.clone(), users),
+            receiving_server(received_shares.clone(), users, require_signature),
         )
         .route(
             "/status.php",

@@ -1,15 +1,35 @@
 use std::collections::HashMap;
 
-use axum::{extract::State, response::IntoResponse, routing::get, Extension, Json, Router};
-use tower_allowed_hosts::Host;
+use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
 use ocm_types::{
     common::ShareType,
-    discovery::{Discovery, PublicKey, Resource},
+    discovery::{Criterium, Discovery, PublicKey, Resource},
 };
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
+use tower_allowed_hosts::Host;
 
-pub fn discovery(scheme: &'static str) -> Router {
+use crate::http_signatures::get_or_create_secret_key;
 
+#[derive(Debug, Clone)]
+pub struct AppState {
+    scheme: &'static str,
+    require_signature: bool,
+    public_key: Option<String>,
+}
+
+pub async fn discovery(scheme: &'static str, require_signature: bool) -> Router {
+    let public_key = if require_signature {
+        Some(
+            get_or_create_secret_key()
+                .await
+                .map_err(|e| e.to_string())
+                .expect("Failed to get key for signatures")
+                .public_key()
+                .to_pem(),
+        )
+    } else {
+        None
+    };
     Router::new()
         .route(DISCOVERY_ENDPOINT, get(handler))
         .route(LEGACY_DISCOVERY_ENDPOINT, get(handler))
@@ -17,10 +37,18 @@ pub fn discovery(scheme: &'static str) -> Router {
             format!("{LEGACY_DISCOVERY_ENDPOINT}/").as_str(),
             get(handler),
         )
-        .with_state(scheme)
+        .with_state(AppState {
+            scheme,
+            require_signature,
+            public_key,
+        })
 }
 
-pub async fn handler(Extension(Host(fqdn)): Extension<Host>, State(scheme): State<&str>) -> impl IntoResponse {
+pub async fn handler(
+    Extension(Host(fqdn)): Extension<Host>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    let (scheme, require_signature) = (state.scheme, state.require_signature);
     // TODO this should be generated from config
     let discovery = Discovery {
         enabled: true,
@@ -36,12 +64,20 @@ pub async fn handler(Extension(Host(fqdn)): Extension<Host>, State(scheme): Stat
             ),
         }],
         capabilities: None,
-        criteria: None,
-        public_key: Some(PublicKey {
-            // FIXME must be identical to current discovery endpoint
-            key_id: format!("{scheme}://{fqdn}/.well-known/ocm#signature"),
-            public_key_pem: "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiB3dXEbpC3HywP74Gk8W\nxf83RRszfL/KchnWRgjh/V1v2bQtPt7kqA2OjQot8frWb1KRv3J5YhuL/vTPv4n2\nnzy15adOts9veqZL+DAmkXITLMz0s8cibWfOBmHxtRozmyZ7svKhn2iDQ4+9lngi\nvd0sQ2keiJp8dXVn7Qo9GLhFbSUtfPSJAHQaqKxqslbuiwDwbSmKdqHHVuyI1E2C\nF/MzhnwY+KR8mhv/42EiAYQ+LwHYVJdh+SdN0SocbsobT52DY1Gply46D1O03c4/\nygpGbvABWxhy/tNfRB1i0uuwwcMT6iV5umE6Ayafegla7WJGNVll80n8ldUQSqXT\nYwIDAQAB\n-----END PUBLIC KEY-----\n".to_string(),
-        }),
+        criteria: if require_signature {
+            Some(vec![Criterium::HttpRequestSignatures])
+        } else {
+            None
+        },
+        public_key: if state.public_key.is_some() {
+            Some(PublicKey {
+                // FIXME must be identical to current discovery endpoint
+                key_id: format!("{scheme}://{fqdn}/.well-known/ocm#signature"),
+                public_key_pem: state.public_key.unwrap().clone(),
+            })
+        } else {
+            None
+        },
     };
     Json(discovery)
 }

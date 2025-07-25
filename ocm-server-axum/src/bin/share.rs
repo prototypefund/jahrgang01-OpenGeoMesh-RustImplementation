@@ -2,8 +2,8 @@ use std::{env, process::exit};
 
 use http::Uri;
 use ocm_drivers::shares::InMemoryShareRepo;
+use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::share::{NewShare, WebDavPermissions};
-use opencloudmesh::common::HttpClient;
 use opencloudmesh::discovery::discover;
 use opencloudmesh::share::send_share;
 
@@ -17,7 +17,6 @@ async fn main() {
         eprintln!("No recipient provided!");
         exit(1);
     };
-
 
     let new_share = NewShare {
         share_with: target.authority().expect("Invalid target!").to_string(),
@@ -44,37 +43,16 @@ async fn main() {
         },
     };
 
-    let receiving_server = discover(&ReqwestClient, &target).await.expect("Discovery failed!");
-    let share_response = send_share(&ReqwestClient, &InMemoryShareRepo::default(), &receiving_server, new_share).await;
+    let receiving_server = discover(&ReqwestClient, &target)
+        .await
+        .expect("Discovery failed!");
+    let share_response = send_share(
+        &ReqwestClient,
+        &InMemoryShareRepo::default(),
+        &receiving_server,
+        new_share,
+    )
+    .await;
     println!("{:#?}", share_response);
 }
 
-struct ReqwestClient;
-
-impl HttpClient for ReqwestClient {
-    async fn get(&self, url: &Uri) -> Result<String, String> {
-        // FIXME errors
-        reqwest::get(url.to_string())
-            .await
-            .map_err(|e| format!("{:?}", e))?
-            .text()
-            .await
-            .map_err(|e| format!("{:?}", e))
-    }
-
-    async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
-        let client = reqwest::Client::new();
-        client
-            .post(url.to_string())
-            .header("Content-Type", "application/json")
-            .body(body.to_string())
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .error_for_status()
-            .map_err(|e| e.to_string())?
-            .text()
-            .await
-            .map_err(|e| e.to_string())
-    }
-}
