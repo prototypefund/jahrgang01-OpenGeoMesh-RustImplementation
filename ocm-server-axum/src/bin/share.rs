@@ -1,6 +1,8 @@
 use std::{env, process::exit};
 
 use http::Uri;
+use ocm_drivers::resources::{Resource, ResourceRepo};
+use ocm_drivers::resources::fs::{Fs, FsResource};
 use ocm_drivers::shares::InMemoryShareRepo;
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::share::{NewShare, WebDavPermissions};
@@ -15,6 +17,17 @@ async fn main() {
         Uri::try_from(target).expect("Invalid target!")
     } else {
         eprintln!("No recipient provided!");
+        exit(1);
+    };
+
+    let resource_repo = Fs::new("/home/matthias/");
+
+    let resource = if let Some(resource) = args.get(2) {
+        resource_repo
+            .get_resource(resource)
+            .expect("Invalid resource!")
+    } else {
+        eprintln!("No resource provided!");
         exit(1);
     };
 
@@ -33,12 +46,7 @@ async fn main() {
         code: Some("asdf".to_string()),
         protocol: ocm_types::share::Protocol {
             name: "multi".to_string(),
-            webdav: Some(ocm_types::share::WebDavProperties {
-                uri: "example.org/".to_string(),
-                shared_secret: Some("password".to_string()),
-                permissions: vec![WebDavPermissions::Read],
-                requirements: vec![],
-            }),
+            webdav: Some(dummy_resource_to_webdav(resource)),
             ..Default::default()
         },
     };
@@ -56,3 +64,11 @@ async fn main() {
     println!("{:#?}", share_response);
 }
 
+fn dummy_resource_to_webdav(resource: FsResource) -> ocm_types::share::WebDavProperties {
+    ocm_types::share::WebDavProperties {
+        uri: format!("https://fqdn/some-webdav/{}", resource.uri()),
+        shared_secret: Some("password".to_string()),
+        permissions: vec![WebDavPermissions::Read],
+        requirements: vec![],
+    }
+}
