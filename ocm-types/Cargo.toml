@@ -5,6 +5,7 @@ edition = "2024"
 description = "Types required to implement the OpenCloudMesh filesharing protocol"
 license = "LGPL-3.0-or-later"
 repository = "https://codeberg.org/OpenGeoMesh/OpenCloudMesh-rs"
+documentation = "https://docs.rs/ocm-types"
 readme = "README.md"
 keywords = ["opencloudmesh"]
 categories = ["data-structures"]
