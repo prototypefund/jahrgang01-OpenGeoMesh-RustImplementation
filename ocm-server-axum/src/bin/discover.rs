@@ -1,7 +1,6 @@
 use std::{env, process::exit};
 
-use http::Uri;
-use opencloudmesh::common::HttpClient;
+use ocm_server_axum::http_client::ReqwestClient;
 use opencloudmesh::discovery::discover;
 
 #[tokio::main]
@@ -17,32 +16,4 @@ async fn main() {
 
     let discovery = discover(&ReqwestClient, &target).await;
     println!("{:#?}", discovery);
-}
-
-struct ReqwestClient;
-
-impl HttpClient for ReqwestClient {
-    async fn get(&self, url: &Uri) -> Result<String, String> {
-        // FIXME errors
-        reqwest::get(url.to_string())
-            .await
-            .map_err(|e| e.to_string())?
-            .text()
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
-        let client = reqwest::Client::new();
-        client
-            .post(url.to_string())
-            .header("Content-Type", "application/json")
-            .body(body.to_string())
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .text()
-            .await
-            .map_err(|e| e.to_string())
-    }
 }

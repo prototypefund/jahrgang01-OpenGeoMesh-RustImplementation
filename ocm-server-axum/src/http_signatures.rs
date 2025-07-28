@@ -1,5 +1,3 @@
-use std::fmt::Debug;
-use std::io::ErrorKind;
 use std::str::FromStr;
 
 use axum::body::Bytes;
@@ -20,41 +18,91 @@ use httpsig_hyper::MessageSignature;
 use httpsig_hyper::MessageSignatureReq;
 use httpsig_hyper::prelude::*;
 use opencloudmesh::discovery::discover;
-use tokio::fs::File;
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 
 use crate::http_client::ReqwestClient;
 
-pub async fn get_or_create_secret_key() -> Result<SecretKey, std::io::Error> {
-    // TODO proper config file location
-    // FIXME check restricted read permissions
-    let secret_key_path = ".config/ocm-server-axum/secret_key";
+pub(crate) mod key_provider {
+    use ed25519_compact::SecretKey;
+    use tokio::fs::File;
+    use tokio::fs::OpenOptions;
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
 
-    match File::open(secret_key_path).await {
-        Ok(file) => read_secret_key_from_file(file).await,
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            generate_secret_key_and_write_to_file(secret_key_path).await
-        }
-        Err(e) => Err(e),
+    use std::io::ErrorKind;
+
+    use std::fmt::Display;
+
+    #[derive(Debug)]
+    pub enum SecretKeyError {
+        IO(std::io::Error),
+        InvalidKey(String),
     }
-}
 
-async fn generate_secret_key_and_write_to_file(path: &str) -> Result<SecretKey, std::io::Error> {
-    // FIXME restrict read permissions
-    let config_path = ".config/ocm-server-axum/";
-    tokio::fs::create_dir_all(config_path).await?;
-    let mut file = File::create_new(path).await?;
-    let key_pair = ed25519_compact::KeyPair::generate();
-    file.write_all(key_pair.sk.to_pem().as_bytes()).await?;
-    Ok(key_pair.sk)
-}
+    impl From<std::io::Error> for SecretKeyError {
+        fn from(value: std::io::Error) -> Self {
+            Self::IO(value)
+        }
+    }
 
-async fn read_secret_key_from_file(mut file: File) -> Result<SecretKey, std::io::Error> {
-    let mut buffer = String::new();
-    file.read_to_string(&mut buffer).await?;
-    // TODO proper errors
-    SecretKey::from_pem(&buffer).map_err(|e| std::io::Error::new(ErrorKind::Other, e.to_string()))
+    impl Display for SecretKeyError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                SecretKeyError::IO(error) => write!(
+                    f,
+                    "Failed to get secret key from '{CONFIG_PATH}{SECRET_KEY_FILE}': {}",
+                    error
+                ),
+                SecretKeyError::InvalidKey(error) => write!(
+                    f,
+                    "Invalid secret key in '{CONFIG_PATH}{SECRET_KEY_FILE}': {}",
+                    error
+                ),
+            }
+        }
+    }
+
+    // TODO proper config file location
+    pub(crate) const CONFIG_PATH: &str = ".config/ocm-server-axum/";
+
+    pub(crate) const SECRET_KEY_FILE: &str = "secret_key";
+
+    pub async fn get_or_create_secret_key() -> Result<SecretKey, SecretKeyError> {
+        // TODO check restricted read permissions
+        let secret_key_path = CONFIG_PATH.to_string() + SECRET_KEY_FILE;
+
+        match File::open(&secret_key_path).await {
+            Ok(file) => Ok(read_secret_key_from_file(file).await?),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                Ok(generate_secret_key_and_write_to_file(&secret_key_path).await?)
+            }
+            Err(e) => Err(e)?,
+        }
+    }
+
+    pub(crate) async fn generate_secret_key_and_write_to_file(
+        path: &str,
+    ) -> Result<SecretKey, std::io::Error> {
+        // TODO config folder should be created with 700 mask
+        tokio::fs::create_dir_all(CONFIG_PATH).await?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            // make sure only the owner may read/write the private key!
+            .mode(0o600)
+            .open(path)
+            .await?;
+        let key_pair = ed25519_compact::KeyPair::generate();
+        file.write_all(key_pair.sk.to_pem().as_bytes()).await?;
+        Ok(key_pair.sk)
+    }
+
+    pub(crate) async fn read_secret_key_from_file(
+        mut file: File,
+    ) -> Result<SecretKey, SecretKeyError> {
+        let mut buffer = String::new();
+        file.read_to_string(&mut buffer).await?;
+        SecretKey::from_pem(&buffer).map_err(|e| SecretKeyError::InvalidKey(e.to_string()))
+    }
 }
 
 const COVERED_COMPONENTS: &[&str] = &[
@@ -62,48 +110,59 @@ const COVERED_COMPONENTS: &[&str] = &[
     "content-length",
     "date",
     "digest",
-    "host"
+    "host",
 ];
-// headers = {
-//     '(request-target)': 'post /path',
-//     'content-length': length_of(payload),
-//     'date': current_gmt_datetime(),  # Use a function to get the current GMT date as 'D, d M Y H:i:s T'
-//     'digest': 'SHA-256=' + base64_encode(hash('sha256', utf8_encode(payload))),
-//     'host': 'recipient-fqdn',
-// }
-pub async fn signer(req: Request<reqwest::Body>, key_id: &str, key: &SecretKey) -> Request<reqwest::Body>
-// where
-//     B: Send + Body + Sync + Clone,
-//     <B as Body>::Data: Send,
-{
+
+/// Adds a http-signature to the given request.
+///
+/// The sender also needs to expose the public key used to generate the signature.
+/// The receiver can then validate the signature and therefore the origin of
+/// the request.
+///
+/// Note: Signed requests prove the identity of the sender but do not
+/// encrypt nor affect its payload.
+pub async fn with_http_signature(
+    req: Request<reqwest::Body>,
+    key_id: &str,
+    key: &SecretKey,
+) -> Request<reqwest::Body> {
     // build signature params that indicates objects to be signed
     let covered_components = COVERED_COMPONENTS
         .iter()
         .map(|v| message_component::HttpMessageComponentId::try_from(*v))
         .collect::<Result<Vec<_>, _>>()
+        // this will never fail as the COVERED_COMPONENTS list is fixed
         .unwrap();
+    // this will never fail as the COVERED_COMPONENTS list is fixed
     let mut signature_params = HttpSignatureParams::try_new(&covered_components).unwrap();
 
     // set signing/verifying key information, alg and keyid with ed25519
-    // FIXME avoid clone
+    // TODO avoid clone
     let signing_key = httpsig_hyper::prelude::SecretKey::Ed25519(key.clone());
     signature_params.set_key_info(&signing_key);
     // overwrite keyid from key with id from param
     signature_params.set_keyid(key_id);
-    dbg!(&signature_params);
-    // let mut req = req.set_content_digest(&ContentDigestType::Sha256)
-    //     .await
-    //     .unwrap();
-   
+
     let cd_type = ContentDigestType::Sha256;
     let (mut parts, body) = req.into_parts();
-    let (body_bytes, digest): (Bytes , String) = body.into_bytes_with_digest(&cd_type).await.map_err(|_| ()).unwrap();
-    parts.headers
-      .insert("digest", format!("{cd_type}=:{digest}:").parse().unwrap());
-    parts.headers
-      .insert("content-length", body_bytes.len().into());
-    parts.headers
-        .insert("host", HeaderValue::from_str(parts.uri.authority().map_or("", |a| a.as_str())).unwrap());
+    let (body_bytes, digest): (Bytes, String) = body
+        .into_bytes_with_digest(&cd_type)
+        .await
+        .map_err(|_| ())
+        .unwrap();
+    parts.headers.insert(
+        "digest",
+        HeaderValue::from_str(&format!("{cd_type}=:{digest}:"))
+            .expect("Failed to add message digest as Header. This should never happen"),
+    );
+    parts
+        .headers
+        .insert("content-length", body_bytes.len().into());
+    parts.headers.insert(
+        "host",
+        HeaderValue::from_str(parts.uri.authority().map(|a| a.as_str()).unwrap_or(""))
+            .expect("Failed to add host as header. This should never happen"),
+    );
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 
     // set signature with custom signature name
@@ -114,7 +173,6 @@ pub async fn signer(req: Request<reqwest::Body>, key_id: &str, key: &SecretKey) 
     req.verify_message_signature(&public_key, Some(key_id))
         .await
         .expect("Invalid signature generated!");
-
 
     req
 }
@@ -131,47 +189,64 @@ pub async fn ocm_signature_validation_middleware(
         Ok(body_bytes) => {
             let bytes = body_bytes.to_bytes();
             let request = Request::from_parts(parts.clone(), Full::new(bytes.clone()));
-            // do something with `request`...
-            match request.get_key_ids() {
-                Ok(a) => {
-                    dbg!(&a);
-                    let key_id = a.first().unwrap().1;
-                    match validated_ocm_http_signature(&request, key_id).await {
-                        Ok(asdf) => dbg!(asdf),
-                        Err(e) => return e.into_response(),
-                    }
-                }
-                Err(e) => {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
-                }
+
+            match validated_ocm_http_signature(&request).await {
+                Ok(_) => (),
+                Err(e) => return e,
             };
 
             let request = Request::from_parts(parts, axum::body::Body::from(bytes));
 
             next.run(request).await
-        } // do something with `response`...
+        }
     }
 }
 
 async fn validated_ocm_http_signature<B>(
     req: &Request<B>,
-    key_id: &str,
-) -> Result<String, impl IntoResponse>
+) -> Result<String, Response<axum::body::Body>>
 where
-    B: http_body::Body + Send + Sync + Debug,
+    B: http_body::Body + Send + Sync,
 {
-    // let http_client = todo!();
+    match req.get_key_ids() {
+        Ok(signatures) => {
+            let mut last_error =
+                (StatusCode::UNAUTHORIZED, "No valid signature found").into_response();
+            // check if there is at least one signature for which the public key can be resolved 
+            // using OCM discovery and where the signature is valid
+            for signature in signatures {
+                let key_id = signature.1;
+
+                let public_key = match try_discover_public_key(&key_id).await {
+                    Ok(pk) => pk,
+                    Err(e) => {
+                        last_error = e;
+                        continue;
+                    }
+                };
+
+                let res = receiver_ed25519(req, &public_key, &key_id)
+                    .await
+                    .map_err(hypersig_error_to_response);
+
+                if res.is_ok() {
+                    return res;
+                } else {
+                    last_error = res.into_response();
+                }
+            }
+            Err(last_error)
+        }
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+    }
+}
+
+async fn try_discover_public_key(key_id: &str) -> Result<PublicKey, Response<axum::body::Body>> {
     let fqdn = Uri::from_str(key_id).unwrap();
     let sender_discovery = discover(&ReqwestClient, &fqdn).await.unwrap();
-    dbg!(&req);
-    dbg!(&key_id);
-    dbg!(&fqdn);
-    dbg!(&sender_discovery);
     let public_key = PublicKey::from_pem(&sender_discovery.public_key.unwrap().public_key_pem)
         .map_err(sig_error_to_response)?;
-    receiver_ed25519(req, &public_key, key_id)
-        .await
-        .map_err(hypersig_error_to_response)
+    Ok(public_key)
 }
 
 /// Receiver function that verifies a request with a signature of ed25519
@@ -187,81 +262,77 @@ where
     req.verify_message_signature(public_key, Some(key_id)).await
 }
 
-fn hypersig_error_to_response(
-    e: httpsig_hyper::HyperSigError,
-) -> Result<(), Response<axum::body::Body>> {
+fn hypersig_error_to_response(e: httpsig_hyper::HyperSigError) -> Response<axum::body::Body> {
     match e {
         httpsig_hyper::HyperSigError::NoSignatureHeaders(e) => {
-            Err((StatusCode::UNAUTHORIZED, e.to_string()).into_response())
+            (StatusCode::UNAUTHORIZED, e.to_string()).into_response()
         }
         httpsig_hyper::HyperSigError::FailedToStrSignatureHeaders(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         httpsig_hyper::HyperSigError::InvalidHeaderValue(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         httpsig_hyper::HyperSigError::InvalidComponentName(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         httpsig_hyper::HyperSigError::InvalidComponentParam(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         httpsig_hyper::HyperSigError::InvalidSignature(e) => {
-            Err((StatusCode::UNAUTHORIZED, e.to_string()).into_response())
+            (StatusCode::UNAUTHORIZED, e.to_string()).into_response()
         }
         httpsig_hyper::HyperSigError::HttpSigError(http_sig_error) => {
             sig_error_to_response(http_sig_error)
         }
     }
 }
-fn sig_error_to_response(
-    e: httpsig_hyper::prelude::HttpSigError,
-) -> Result<(), Response<axum::body::Body>> {
+fn sig_error_to_response(e: httpsig_hyper::prelude::HttpSigError) -> Response<axum::body::Body> {
     match e {
         HttpSigError::Base64DecodeError(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         HttpSigError::ParsePrivateKeyError(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::ParsePublicKeyError(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         HttpSigError::ParseSignatureError(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         HttpSigError::InvalidSignature(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         HttpSigError::ParseSFVError(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::InvalidComponentName(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::InvalidComponentParam(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::InvalidComponentId(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::InvalidComponent(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::InvalidSignatureParams(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::BuildSignatureHeaderError(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::BuildSignatureBaseError(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
         HttpSigError::ExpiredSignatureParams(e) => {
-            Err((StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response())
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
         HttpSigError::NotYetImplemented(e) => {
-            Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
+            (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
         }
     }
 }

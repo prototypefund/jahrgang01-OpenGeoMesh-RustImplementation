@@ -8,7 +8,7 @@ use ocm_types::{
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
 
-use crate::http_signatures::get_or_create_secret_key;
+use crate::http_signatures::key_provider;
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -20,7 +20,7 @@ pub struct AppState {
 pub async fn discovery(scheme: &'static str, require_signature: bool) -> Router {
     let public_key = if require_signature {
         Some(
-            get_or_create_secret_key()
+            key_provider::get_or_create_secret_key()
                 .await
                 .map_err(|e| e.to_string())
                 .expect("Failed to get key for signatures")

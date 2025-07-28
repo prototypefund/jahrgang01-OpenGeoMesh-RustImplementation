@@ -1,8 +1,7 @@
 use std::{env, process::exit};
 
-use http::Uri;
+use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::notification::NewNotification;
-use opencloudmesh::common::HttpClient;
 use opencloudmesh::notifications::send_notification;
 use serde_json::json;
 
@@ -36,32 +35,3 @@ async fn main() {
     println!("{:#?}", notification_response);
 }
 
-struct ReqwestClient;
-
-impl HttpClient for ReqwestClient {
-    async fn get(&self, url: &Uri) -> Result<String, String> {
-        // FIXME errors
-        reqwest::get(url.to_string())
-            .await
-            .map_err(|e| e.to_string())?
-            .text()
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
-        let client = reqwest::Client::new();
-        client
-            .post(url.to_string())
-            .header("Content-Type", "application/json")
-            .body(body.to_string())
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            // .error_for_status()
-            // .map_err(|e| e.to_string())?
-            .text()
-            .await
-            .map_err(|e| e.to_string())
-    }
-}

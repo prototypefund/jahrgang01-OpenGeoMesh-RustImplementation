@@ -2,7 +2,7 @@ use http::{Request, Uri};
 use opencloudmesh::common::HttpClient;
 use tower::Service;
 
-use crate::http_signatures::{get_or_create_secret_key, signer};
+use crate::http_signatures::{key_provider::get_or_create_secret_key, with_http_signature};
 
 pub struct ReqwestClient;
 
@@ -32,12 +32,10 @@ impl HttpClient for ReqwestClient {
 
         let key_id = "http://localhost:3000/.well-kown/ocm#signature";
 
-        let request = signer(request, key_id, &secret_key).await;
-        // dbg!(&request);
+        let request = with_http_signature(request, key_id, &secret_key).await;
         let request2 = request
             .try_into()
             .expect("Failed to convert to reqwest request");
-        dbg!(&request2);
 
         client
             .call(request2)
