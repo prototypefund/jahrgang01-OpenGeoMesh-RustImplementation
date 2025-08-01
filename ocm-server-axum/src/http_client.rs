@@ -41,8 +41,8 @@ impl HttpClient for ReqwestClient {
             .call(request2)
             .await
             .map_err(|e| e.to_string())?
-            .error_for_status()
-            .map_err(|e| e.to_string())?
+            // .error_for_status()
+            // .map_err(|e| e.to_string())?
             .text()
             .await
             .map_err(|e| e.to_string())

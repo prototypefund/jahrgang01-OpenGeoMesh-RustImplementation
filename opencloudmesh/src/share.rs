@@ -3,12 +3,12 @@
 // 3. Receive response
 
 use http::{
-    Uri,
+    StatusCode, Uri,
     uri::{Builder, InvalidUri},
 };
 use ocm_drivers::{
     shares::{ShareRepo, ShareRepoError},
-    users::UserRepo,
+    users::{UserRepo, UserRepoError},
 };
 use ocm_types::{
     common::ShareType,
@@ -16,31 +16,70 @@ use ocm_types::{
     error::Error,
     share::{NewShare, ShareCreationResponse},
 };
+use serde::Serialize;
 
 use crate::{common::HttpClient, discovery::DiscoveryError};
 
 pub const SHARE_ENDPOINT: &str = "/shares";
 
-#[derive(Debug)]
-pub enum ShareError {
-    DiscoveryFailed(DiscoveryError),
-    InvalidOcmEndpoint(InvalidUri),
-    RecievingServerNotEnabled,
-    VersionCompatiblity(String),
-    RequestError(String),
-    StoringShareFailed(ShareRepoError),
+#[derive(Debug, Clone, Serialize)]
+#[serde(into = "Error")]
+pub enum ReceiveShareError {
     InvalidShareWith(String),
+    UserNotFound { user: String },
+    UnsupportedShare(String),
+    InvalidSender(String),
 }
 
-impl From<DiscoveryError> for ShareError {
-    fn from(value: DiscoveryError) -> Self {
-        Self::DiscoveryFailed(value)
+impl From<ReceiveShareError> for Error {
+    fn from(value: ReceiveShareError) -> Self {
+        match value {
+            ReceiveShareError::UserNotFound { user } => Error {
+                message: format!("User {user} does not exist"),
+                validation_errors: vec![],
+            },
+            ReceiveShareError::UnsupportedShare(message) => Error {
+                message,
+                validation_errors: vec![],
+            },
+            ReceiveShareError::InvalidShareWith(share_with) => Error {
+                message: format!("INVALID_SHARE_WITH {share_with}"),
+                validation_errors: vec![],
+            },
+            ReceiveShareError::InvalidSender(sender) => Error {
+                message: format!("INVALID_SENDER {sender}"),
+                validation_errors: vec![],
+            },
+        }
     }
 }
 
-impl From<ShareRepoError> for ShareError {
+// TODO should this be moved to ocm-server-axum?
+impl ReceiveShareError {
+    pub fn status_code(&self) -> StatusCode {
+        match self {
+            ReceiveShareError::InvalidShareWith(_) => StatusCode::NOT_ACCEPTABLE,
+            ReceiveShareError::UserNotFound { .. } => StatusCode::NOT_FOUND,
+            ReceiveShareError::UnsupportedShare(_) => StatusCode::NOT_ACCEPTABLE,
+            ReceiveShareError::InvalidSender(_) => StatusCode::NOT_ACCEPTABLE,
+        }
+    }
+}
+
+impl From<UserRepoError> for ReceiveShareError {
+    fn from(value: UserRepoError) -> Self {
+        match value {
+            UserRepoError::RepoAccessFailed => todo!(),
+            UserRepoError::NotFound(user) => ReceiveShareError::UserNotFound { user },
+        }
+    }
+}
+
+impl From<ShareRepoError> for ReceiveShareError {
     fn from(value: ShareRepoError) -> Self {
-        Self::StoringShareFailed(value)
+        match value {
+            ocm_drivers::shares::ShareRepoError::NotFound => panic!("This should not happen"),
+        }
     }
 }
 
@@ -51,14 +90,15 @@ impl From<ShareRepoError> for ShareError {
 ///
 /// * `share_repo` acceptable received shares are stored in this share repo
 /// * `user_repo` the provided [UserRepo] is used to check if the recipient exists on this server.
-/// * `fqdn` the fqdn is used to check if the fqdn of the recipient is correct.
+/// * `recipient_fqdn` the fqdn is used to check if the fqdn of the recipient is correct.
+/// * `sending_server` server providing this share
 /// * `new_share` the received share
 pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     share_repo: &S,
     user_repo: &U,
-    fqdn: &str,
+    recipient_fqdn: &str,
     new_share: NewShare,
-) -> Result<ShareCreationResponse, Error> {
+) -> Result<ShareCreationResponse, ReceiveShareError> {
     // TODO return correct status code
     // check if
     // TODO the HTTP Signature is missing
@@ -66,6 +106,7 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     // TODO no keypair is trusted or discoverable from the FQDN part of the sender field in the request body
     // TODO check if receiver supports share type
     // TODO the keypair used to generate the HTTP Signature doesn't match the one trusted or discoverable from the FQDN part of the sender field in the request body
+    let sending_server = new_share.sending_server().ok_or(ReceiveShareError::InvalidSender(new_share.sender.clone()))?;
     // TODO the Sending Server is denylisted
     // TODO the Sending Server is not allowlisted
     // TODO the Sending Party is not trusted by the Receiving Party (e.g. no Invite was exchanged and/or the Sending Party's OCM Address does not appear in the Receiving Party's address book)
@@ -73,42 +114,27 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     // TODO an initial check shows that the resource cannot successfully accessed through (any of) the protocol(s) listed
 
     // check if the fqdn of the recipient matches the fqdn of this server
+    // TODO is this check necessary? or should this be omitted to enable webfinger aliases?
     let recipient_user_id = new_share
         .share_with
-        .strip_suffix(&format!("@{}", fqdn))
-        .ok_or(ocm_types::error::Error {
-            message: "INVALID_SHARE_WITH".to_string(),
-            validation_errors: vec![],
-        })?;
+        .strip_suffix(&format!("@{}", recipient_fqdn))
+        .ok_or(ReceiveShareError::InvalidShareWith(
+            new_share.share_with.clone(),
+        ))?;
 
     let recipient = if new_share.share_type == ShareType::User {
         // check if recipient exists
-        user_repo.get(recipient_user_id).await.map_err(|e| match e {
-            ocm_drivers::users::UserRepoError::NotFound => ocm_types::error::Error {
-                        message: format!("User {recipient_user_id} does not exist at {fqdn}"),
-                        validation_errors: vec![],
-                    },
-            ocm_drivers::users::UserRepoError::RepoAccessFailed => ocm_types::error::Error {
-                        message: "Failed to access users".to_string(),
-                        validation_errors: vec![],
-                    },
-        })
+        user_repo.get(recipient_user_id).await?
     } else {
-        Err(ocm_types::error::Error {
-            message: "Currently only share type user is supported!".to_string(),
-            validation_errors: vec![],
-        })?
-    }?;
+        Err(ReceiveShareError::UnsupportedShare(
+            "Currently only share type 'user' is supported!".to_string(),
+        ))?
+    };
 
-    // TODO check if recipient may recieve shares
+    // TODO check if recipient may receive shares
 
-    // store recieved share
-    share_repo.insert(new_share).await.map_err(|e| match e {
-        ocm_drivers::shares::ShareRepoError::NotFound => ocm_types::error::Error {
-            message: "NOT_FOUND".to_string(),
-            validation_errors: vec![],
-        },
-    })?;
+    // store received share
+    share_repo.insert(sending_server, new_share).await?;
 
     // TODO receiving party notification (inform recipient about received share, optional decision
     // to accept / reject share)
@@ -135,6 +161,9 @@ pub async fn send_share<S: ShareRepo>(
 ) -> Result<ShareCreationResponse, ShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
+
+    // sending_server should always be the fqdn of this (sending) server
+    let sending_server = new_share.sending_server().ok_or(ShareError::InvalidSender(new_share.sender.clone()))?;
 
     //     The next step is for the Sending Server to additionally discover:
 
@@ -206,9 +235,33 @@ pub async fn send_share<S: ShareRepo>(
         serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))?;
 
     // store the created share
-    share_repo.insert(new_share).await?;
+    share_repo.insert(sending_server, new_share).await?;
 
     Ok(share_creation_response)
+}
+
+#[derive(Debug)]
+pub enum ShareError {
+    DiscoveryFailed(DiscoveryError),
+    InvalidOcmEndpoint(InvalidUri),
+    RecievingServerNotEnabled,
+    VersionCompatiblity(String),
+    RequestError(String),
+    StoringShareFailed(ShareRepoError),
+    InvalidShareWith(String),
+    InvalidSender(String),
+}
+
+impl From<DiscoveryError> for ShareError {
+    fn from(value: DiscoveryError) -> Self {
+        Self::DiscoveryFailed(value)
+    }
+}
+
+impl From<ShareRepoError> for ShareError {
+    fn from(value: ShareRepoError) -> Self {
+        Self::StoringShareFailed(value)
+    }
 }
 
 #[allow(deprecated)] // using deprecated api to support legacy protocol versions
@@ -379,7 +432,7 @@ mod tests {
         // check if sent share is stored
         let sent_share = http_client
             .sent_shares
-            .get(&new_share.provider_id)
+            .get("test-provider.example.org".into(), &new_share.provider_id)
             .await
             .expect("Sent share was not stored");
         assert_eq!(new_share, sent_share);
@@ -387,7 +440,7 @@ mod tests {
         // check if received share is stored
         let received_share = http_client
             .received_shares
-            .get(&new_share.provider_id)
+            .get("test-provider.example.org".into(), &new_share.provider_id)
             .await
             .expect("Received share was not stored");
         assert_eq!(new_share, received_share);

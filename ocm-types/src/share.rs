@@ -61,6 +61,29 @@ pub struct NewShare {
     pub protocol: Protocol,
 }
 
+/// The Sending Server 
+/// * holds the Resource ("file server" or "Entreprise File Sync and Share (EFSS) server" role), provides access to it (by exposing at least one "API"),
+/// * takes the decision to create the Share based on user interface gestures from the Sending Party (the "Authorization Server" role in OAuth)
+/// * takes the decision about authorizing attempts to access the Resource (the "Resource Server" role in OAuth)
+/// * sends out Share Creation Notifications when appropriate
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SendingServer(String);
+
+impl NewShare {
+    /// Get the Sending Server from the sender of the share. 
+    pub fn sending_server(&self) -> Option<SendingServer> {
+        self.sender.split("@").last().and_then(|host| host.split(&[':', '/'][..]).next()).map(|fqdn: &str| fqdn.into())
+    }
+}
+
+impl<T: Into<String>> From<T> for SendingServer {
+    fn from(value: T) -> Self {
+        // FIXME make sure this is a fqdn
+        Self(value.into())
+    }
+}
+
+
 /// JSON object with specific options for each protocol.
 ///
 /// The supported protocols are:

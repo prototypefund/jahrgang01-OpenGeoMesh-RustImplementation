@@ -958,7 +958,9 @@ dependencies = [
 name = "ocm-drivers"
 version = "0.1.0"
 dependencies = [
+ "http",
  "ocm-types",
+ "serde",
  "users",
 ]
 
@@ -1006,6 +1008,7 @@ dependencies = [
  "http",
  "ocm-drivers",
  "ocm-types",
+ "serde",
  "serde_json",
  "tokio",
 ]

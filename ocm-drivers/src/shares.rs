@@ -3,22 +3,31 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use ocm_types::share::NewShare;
+use ocm_types::{error::Error, share::{NewShare, SendingServer}};
+use serde::Serialize;
 
 pub trait ShareRepo: Clone + Send + Sync {
     fn insert(
         &self,
+        sending_server: SendingServer,
         share: NewShare,
     ) -> impl std::future::Future<Output = Result<Option<NewShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     fn get(
         &self,
+        sending_server: SendingServer,
         provider_id: &str,
     ) -> impl std::future::Future<Output = Result<NewShare, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     fn get_by_sender(
+        &self,
+        sender: &str,
+    ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
+    + std::marker::Send
+    + std::marker::Sized;
+    fn get_by_recipient(
         &self,
         recipient: &str,
     ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
@@ -26,59 +35,93 @@ pub trait ShareRepo: Clone + Send + Sync {
     + std::marker::Sized;
     fn remove(
         &self,
+        sending_server: SendingServer,
         provider_id: &str,
     ) -> impl std::future::Future<Output = Result<NewShare, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(into = "ocm_types::error::Error")]
 pub enum ShareRepoError {
     NotFound,
 }
 
+impl ShareRepoError {
+    pub fn status_code(&self) -> http::StatusCode {
+        match self {
+            ShareRepoError::NotFound => http::StatusCode::NOT_FOUND,
+        }
+    }
+}
+
+impl From<ShareRepoError> for Error {
+    fn from(value: ShareRepoError) -> Self {
+        match value {
+            ShareRepoError::NotFound => Self {
+                message: "SHARE_NOT_FOUND".to_string(),
+                validation_errors: vec![],
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ProviderId(String);
+
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryShareRepo {
-    map: Arc<Mutex<HashMap<String, NewShare>>>,
+    map: Arc<Mutex<HashMap<(SendingServer, ProviderId), NewShare>>>,
 }
 
 impl ShareRepo for InMemoryShareRepo {
-    async fn insert(&self, share: NewShare) -> Result<Option<NewShare>, ShareRepoError> {
+    async fn insert(&self, sending_server: SendingServer, share: NewShare) -> Result<Option<NewShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
-            // FIXME the share id should contain the provider_fqdn
-            .insert(share.provider_id.clone(), share))
+            .insert((sending_server, ProviderId(share.provider_id.clone())), share))
     }
 
-    async fn get(&self, provider_id: &str) -> Result<NewShare, ShareRepoError> {
+    async fn get(&self, sending_server: SendingServer, provider_id: &str) -> Result<NewShare, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
-            .get(provider_id)
+            .get(&(sending_server, ProviderId(provider_id.to_owned())))
             .cloned()
             .ok_or(ShareRepoError::NotFound))?
     }
 
-    async fn get_by_sender(&self, recipient: &str) -> Result<Vec<NewShare>, ShareRepoError> {
+    async fn get_by_sender(&self, sender: &str) -> Result<Vec<NewShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
             .values()
-            .filter(|share| share.sender == recipient)
+            .filter(|share| share.sender == sender)
             .cloned()
             .collect())
     }
 
-    async fn remove(&self, provider_id: &str) -> Result<NewShare, ShareRepoError> {
+    async fn get_by_recipient(&self, recipient: &str) -> Result<Vec<NewShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
-            .remove(provider_id)
+            .values()
+            .filter(|share| share.share_with == recipient)
+            .cloned()
+            .collect())
+    }
+
+    async fn remove(&self, sending_server: SendingServer, provider_id: &str) -> Result<NewShare, ShareRepoError> {
+        Ok(self
+            .map
+            .lock()
+            .unwrap()
+            .remove(&(sending_server, ProviderId(provider_id.to_owned())))
             .ok_or(ShareRepoError::NotFound))?
     }
 }

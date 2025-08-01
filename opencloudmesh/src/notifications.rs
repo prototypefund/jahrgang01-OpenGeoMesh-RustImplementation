@@ -1,6 +1,6 @@
 use http::{uri::{Builder, InvalidUri}, StatusCode, Uri};
 use ocm_drivers::shares::ShareRepo;
-use ocm_types::{error::Error, notification::NewNotification};
+use ocm_types::{error::Error, notification::NewNotification, share::SendingServer};
 
 use crate::{
     common::HttpClient,
@@ -60,6 +60,7 @@ pub async fn send_notification(
 pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
     sent_shares: &S,
     received_shares: &R,
+    sending_server: SendingServer,
     notification: NewNotification,
 ) -> Result<(), (StatusCode, Error)> {
     // TODO check http-sig
@@ -73,7 +74,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
             Ok(())
         }
         "SHARE_DECLINED" => sent_shares
-            .remove(&notification.provider_id)
+            .remove(sending_server, &notification.provider_id)
             .await
             .map(|_| ())
             .map_err(|e| match e {
@@ -85,8 +86,8 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
                     },
                 ),
             }),
-        "SHARE_UNSHARED" => sent_shares
-            .remove(&notification.provider_id)
+        "SHARE_UNSHARED" => received_shares
+            .remove(sending_server, &notification.provider_id)
             .await
             .map(|_| ())
             .map_err(|e| match e {
@@ -114,7 +115,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
                 // TODO switch to stream to delete multiple shares concurrently?
                 .iter()
             {
-                sent_shares.remove(&share.provider_id).await.map_err(|_| {
+                sent_shares.remove(sending_server.clone(), &share.provider_id).await.map_err(|_| {
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
                         Error {
@@ -198,6 +199,8 @@ mod tests {
                 "https://test-receiver.example.org/notifications" => receive_notification(
                     &self.sent_shares,
                     &self.received_shares,
+                    // FIXME How to get the sending server from notifications??
+                    "test-provider.example.org".into(),
                     serde_json::from_value(body).unwrap(),
                 )
                 .await
@@ -206,6 +209,8 @@ mod tests {
                 "https://test-provider.example.org/notifications" => receive_notification(
                     &self.sent_shares,
                     &self.received_shares,
+                    // FIXME How to get the sending server from notifications??
+                    "test-provider.example.org".into(),
                     serde_json::from_value(body).unwrap(),
                 )
                 .await
@@ -262,7 +267,7 @@ mod tests {
             },
         };
 
-        client.sent_shares.insert(new_share).await.unwrap();
+        client.sent_shares.insert("test-provider.example.org".into(), new_share).await.unwrap();
         send_notification(
             &client,
             &"test-provider.example.org".try_into().unwrap(),

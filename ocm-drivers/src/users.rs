@@ -33,7 +33,7 @@ pub trait UserRepo: Clone + Send + Sync {
 #[derive(Debug, Clone)]
 pub enum UserRepoError {
     RepoAccessFailed,
-    NotFound,
+    NotFound(String),
 }
 
 impl<T> From<PoisonError<T>> for UserRepoError {
@@ -64,7 +64,7 @@ impl UserRepo for InMemoryUserRepo {
             .map
             .lock()?
             .get(user_id).cloned()
-            .ok_or(UserRepoError::NotFound)
+            .ok_or(UserRepoError::NotFound(user_id.to_string()))
     }
 
     async fn remove(&self, user_id: &str) -> Result<User, UserRepoError> {
@@ -72,6 +72,6 @@ impl UserRepo for InMemoryUserRepo {
             .map
             .lock()?
             .remove(user_id)
-            .ok_or(UserRepoError::NotFound)
+            .ok_or(UserRepoError::NotFound(user_id.to_string()))
     }
 }

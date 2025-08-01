@@ -11,7 +11,9 @@ pub struct UnixUserRepo {
 
 impl UnixUserRepo {
     fn new() -> Self {
-        Self { users: Arc::new(Mutex::new(UsersCache::new())) }
+        Self {
+            users: Arc::new(Mutex::new(UsersCache::new())),
+        }
     }
 }
 
@@ -23,9 +25,9 @@ impl Default for UnixUserRepo {
 
 impl From<Arc<users::User>> for User {
     fn from(value: Arc<users::User>) -> Self {
-        Self{
+        Self {
             id: value.name().to_string_lossy().to_string(),
-            name: value.name().to_string_lossy().to_string()
+            name: value.name().to_string_lossy().to_string(),
         }
     }
 }
@@ -40,9 +42,14 @@ impl UserRepo for UnixUserRepo {
 
     async fn get(&self, user_id: &str) -> Result<crate::users::User, crate::users::UserRepoError> {
         if user_id == "root" {
-            Err(UserRepoError::NotFound)?
+            Err(UserRepoError::NotFound("root".to_string()))?
         };
-        Ok(self.users.lock()?.get_user_by_name(user_id).ok_or(UserRepoError::NotFound)?.into())
+        Ok(self
+            .users
+            .lock()?
+            .get_user_by_name(user_id)
+            .ok_or(UserRepoError::NotFound(user_id.to_string()))?
+            .into())
     }
 
     async fn remove(

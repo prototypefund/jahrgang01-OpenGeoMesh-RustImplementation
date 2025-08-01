@@ -17,6 +17,7 @@ use httpsig_hyper::HyperSigResult;
 use httpsig_hyper::MessageSignature;
 use httpsig_hyper::MessageSignatureReq;
 use httpsig_hyper::prelude::*;
+use ocm_types::share::SendingServer;
 use opencloudmesh::discovery::discover;
 
 use crate::http_client::ReqwestClient;
@@ -190,12 +191,16 @@ pub async fn ocm_signature_validation_middleware(
             let bytes = body_bytes.to_bytes();
             let request = Request::from_parts(parts.clone(), Full::new(bytes.clone()));
 
-            match validated_ocm_http_signature(&request).await {
-                Ok(_) => (),
+            let key_id = match validated_ocm_http_signature(&request).await {
+                Ok(key_id) => key_id,
                 Err(e) => return e,
             };
+            // Unwraps are safe here as we already know the key_id was sucessfully used for
+            // discovery
+            let sending_server = SendingServer::from(Uri::try_from(key_id).unwrap().host().unwrap());
 
-            let request = Request::from_parts(parts, axum::body::Body::from(bytes));
+            let mut request = Request::from_parts(parts, axum::body::Body::from(bytes));
+            request.extensions_mut().insert(sending_server);
 
             next.run(request).await
         }
@@ -230,7 +235,7 @@ where
                     .map_err(hypersig_error_to_response);
 
                 if res.is_ok() {
-                    return res;
+                    return Ok(key_id);
                 } else {
                     last_error = res.into_response();
                 }

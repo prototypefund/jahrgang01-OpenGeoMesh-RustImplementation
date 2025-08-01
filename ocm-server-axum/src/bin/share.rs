@@ -37,7 +37,7 @@ async fn main() {
         description: None,
         provider_id: "test".to_string(),
         owner: format!("{}@test", env::var("USERNAME").unwrap()),
-        sender: format!("{}@test", env::var("USERNAME").unwrap()),
+        sender: format!("{}@localhost:3000", env::var("USERNAME").unwrap()),
         owner_display_name: Some(env::var("USERNAME").unwrap()),
         sender_display_name: Some(env::var("USERNAME").unwrap()),
         share_type: ocm_types::common::ShareType::User,
