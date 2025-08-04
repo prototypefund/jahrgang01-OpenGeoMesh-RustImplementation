@@ -50,13 +50,11 @@ pub(crate) mod key_provider {
             match self {
                 SecretKeyError::IO(error) => write!(
                     f,
-                    "Failed to get secret key from '{CONFIG_PATH}{SECRET_KEY_FILE}': {}",
-                    error
+                    "Failed to get secret key from '{CONFIG_PATH}{SECRET_KEY_FILE}': {error}"
                 ),
                 SecretKeyError::InvalidKey(error) => write!(
                     f,
-                    "Invalid secret key in '{CONFIG_PATH}{SECRET_KEY_FILE}': {}",
-                    error
+                    "Invalid secret key in '{CONFIG_PATH}{SECRET_KEY_FILE}': {error}"
                 ),
             }
         }
@@ -197,7 +195,8 @@ pub async fn ocm_signature_validation_middleware(
             };
             // Unwraps are safe here as we already know the key_id was sucessfully used for
             // discovery
-            let sending_server = SendingServer::from(Uri::try_from(key_id).unwrap().host().unwrap());
+            let sending_server =
+                SendingServer::from(Uri::try_from(key_id).unwrap().host().unwrap());
 
             let mut request = Request::from_parts(parts, axum::body::Body::from(bytes));
             request.extensions_mut().insert(sending_server);
@@ -217,7 +216,7 @@ where
         Ok(signatures) => {
             let mut last_error =
                 (StatusCode::UNAUTHORIZED, "No valid signature found").into_response();
-            // check if there is at least one signature for which the public key can be resolved 
+            // check if there is at least one signature for which the public key can be resolved
             // using OCM discovery and where the signature is valid
             for signature in signatures {
                 let key_id = signature.1;

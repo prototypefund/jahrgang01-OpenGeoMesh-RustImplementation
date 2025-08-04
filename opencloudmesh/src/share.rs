@@ -12,9 +12,9 @@ use ocm_drivers::{
 };
 use ocm_types::{
     common::ShareType,
-    discovery::Discovery,
-    error::Error,
-    share::{NewShare, ShareCreationResponse},
+    discovery::{Criterium, Discovery},
+    error::{Error, ValidationError},
+    share::{NewShare, SendingServer, ShareCreationResponse},
 };
 use serde::Serialize;
 
@@ -29,6 +29,8 @@ pub enum ReceiveShareError {
     UserNotFound { user: String },
     UnsupportedShare(String),
     InvalidSender(String),
+    MissingHttpSignature,
+    InvalidHttpSignature,
 }
 
 impl From<ReceiveShareError> for Error {
@@ -50,6 +52,20 @@ impl From<ReceiveShareError> for Error {
                 message: format!("INVALID_SENDER {sender}"),
                 validation_errors: vec![],
             },
+            ReceiveShareError::MissingHttpSignature => Error {
+                message: "MISSING_HTTP_SIGNATURE".to_string(),
+                validation_errors: vec![],
+            },
+            ReceiveShareError::InvalidHttpSignature => Error {
+                message: "INVALID_HTTP_SIGNATURE".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: None,
+                    message: Some(
+                        "Sending Server from the http signature must match the FQDN of the sender"
+                            .to_string(),
+                    ),
+                }],
+            },
         }
     }
 }
@@ -62,6 +78,8 @@ impl ReceiveShareError {
             ReceiveShareError::UserNotFound { .. } => StatusCode::NOT_FOUND,
             ReceiveShareError::UnsupportedShare(_) => StatusCode::NOT_ACCEPTABLE,
             ReceiveShareError::InvalidSender(_) => StatusCode::NOT_ACCEPTABLE,
+            ReceiveShareError::MissingHttpSignature => StatusCode::UNAUTHORIZED,
+            ReceiveShareError::InvalidHttpSignature => StatusCode::UNAUTHORIZED,
         }
     }
 }
@@ -91,22 +109,45 @@ impl From<ShareRepoError> for ReceiveShareError {
 /// * `share_repo` acceptable received shares are stored in this share repo
 /// * `user_repo` the provided [UserRepo] is used to check if the recipient exists on this server.
 /// * `recipient_fqdn` the fqdn is used to check if the fqdn of the recipient is correct.
-/// * `sending_server` server providing this share
 /// * `new_share` the received share
+/// * `criteria` what to check when validating the `new_share`
+///   Server provided in `authenticated_sending_server`
+/// * `authenticated_sending_server` Sending Server authenticated based on the request http
+///   signature. Authentication must be guaranteed by the caller!
+// FIXME differentiate SendingServer and AuthenticatedSendingServer via types
 pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     share_repo: &S,
     user_repo: &U,
     recipient_fqdn: &str,
     new_share: NewShare,
+    criteria: Vec<Criterium>,
+    authenticated_sending_server: Option<SendingServer>,
 ) -> Result<ShareCreationResponse, ReceiveShareError> {
-    // TODO return correct status code
+    let sending_server = new_share
+        .sending_server()
+        .ok_or(ReceiveShareError::InvalidSender(new_share.sender.clone()))?;
+
     // check if
-    // TODO the HTTP Signature is missing
-    // TODO the HTTP Signature is not valid
-    // TODO no keypair is trusted or discoverable from the FQDN part of the sender field in the request body
     // TODO check if receiver supports share type
+    // TODO no keypair is trusted or discoverable from the FQDN part of the sender field in the request body
     // TODO the keypair used to generate the HTTP Signature doesn't match the one trusted or discoverable from the FQDN part of the sender field in the request body
-    let sending_server = new_share.sending_server().ok_or(ReceiveShareError::InvalidSender(new_share.sender.clone()))?;
+
+    if criteria.contains(&Criterium::HttpRequestSignatures) {
+        match authenticated_sending_server {
+            // the HTTP Signature is missing
+            None => {
+                Err(ReceiveShareError::MissingHttpSignature)?;
+            }
+            // the HTTP Signature is not valid
+            Some(authenticated_sending_server)
+                if sending_server != authenticated_sending_server =>
+            {
+                Err(ReceiveShareError::InvalidHttpSignature)?;
+            }
+            Some(_) => (),
+        }
+    }
+
     // TODO the Sending Server is denylisted
     // TODO the Sending Server is not allowlisted
     // TODO the Sending Party is not trusted by the Receiving Party (e.g. no Invite was exchanged and/or the Sending Party's OCM Address does not appear in the Receiving Party's address book)
@@ -117,7 +158,7 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     // TODO is this check necessary? or should this be omitted to enable webfinger aliases?
     let recipient_user_id = new_share
         .share_with
-        .strip_suffix(&format!("@{}", recipient_fqdn))
+        .strip_suffix(&format!("@{recipient_fqdn}"))
         .ok_or(ReceiveShareError::InvalidShareWith(
             new_share.share_with.clone(),
         ))?;
@@ -163,7 +204,9 @@ pub async fn send_share<S: ShareRepo>(
     // TODO check allow list / deny list
 
     // sending_server should always be the fqdn of this (sending) server
-    let sending_server = new_share.sending_server().ok_or(ShareError::InvalidSender(new_share.sender.clone()))?;
+    let sending_server = new_share
+        .sending_server()
+        .ok_or(ShareError::InvalidSender(new_share.sender.clone()))?;
 
     //     The next step is for the Sending Server to additionally discover:
 
@@ -283,7 +326,7 @@ fn try_convert_to_legacy_share(
                 webdav
                     .try_into()
                     .map_err(|e| ShareError::VersionCompatiblity(
-                        format!("failed to convert multi webdav share to legacy webdav share to support v1.0 OCM recipient: {}", e))
+                        format!("failed to convert multi webdav share to legacy webdav share to support v1.0 OCM recipient: {e}"))
                     )?,
             );
         }
@@ -331,6 +374,8 @@ mod tests {
                     &self.users,
                     "test-receiver.example.org",
                     serde_json::from_value(body).unwrap(),
+                    vec![Criterium::HttpRequestSignatures],
+                    Some("test-provider.example.org".into())
                 )
                 .await
                 .map(|ok| serde_json::to_string(&ok).unwrap())
