@@ -347,10 +347,7 @@ mod tests {
             api_version: "1.2.0".to_string(),
             endpoint: "https://test-receiver.example.org".to_string(),
             provider: Some("Test Receiver".to_string()),
-            resource_types: vec![],
-            capabilities: None,
-            criteria: None,
-            public_key: None,
+            ..Default::default()
         };
         let http_client = TestClient::new();
         send_receive_share(http_client, &discovery).await;
@@ -363,10 +360,7 @@ mod tests {
             api_version: "1.2.0".to_string(),
             endpoint: "test-receiver.example.org".to_string(),
             provider: Some("Test Receiver".to_string()),
-            resource_types: vec![],
-            capabilities: None,
-            criteria: None,
-            public_key: None,
+            ..Default::default()
         };
         let http_client = TestClient::new();
         send_receive_share(http_client, &discovery).await;

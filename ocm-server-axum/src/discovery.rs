@@ -54,7 +54,6 @@ pub async fn handler(
         enabled: true,
         api_version: "1.2.0-wip".to_string(),
         endpoint: format!("{scheme}://{fqdn}"),
-        provider: None,
         // resources as provided by nextcloud
         resource_types: vec![Resource {
             name: "file".to_string(),
@@ -63,7 +62,6 @@ pub async fn handler(
                 vec![("webdav".to_string(), "/res/webdav".to_string())].into_iter(),
             ),
         }],
-        capabilities: None,
         criteria: if require_signature {
             Some(vec![Criterium::HttpRequestSignatures])
         } else {
@@ -78,6 +76,7 @@ pub async fn handler(
         } else {
             None
         },
+        ..Default::default()
     };
     Json(discovery)
 }

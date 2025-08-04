@@ -170,10 +170,7 @@ mod tests {
                         api_version: "1.2.0".to_string(),
                         endpoint: "https://test-receiver.example.org".to_string(),
                         provider: Some("Test Receiver".to_string()),
-                        resource_types: vec![],
-                        capabilities: None,
-                        criteria: None,
-                        public_key: None,
+                        ..Default::default()
                     })
                     .unwrap())
                 }
@@ -183,10 +180,7 @@ mod tests {
                         api_version: "1.2.0".to_string(),
                         endpoint: "https://test-provider.example.org".to_string(),
                         provider: Some("Test Provider".to_string()),
-                        resource_types: vec![],
-                        capabilities: None,
-                        criteria: None,
-                        public_key: None,
+                        ..Default::default()
                     })
                     .unwrap())
                 }

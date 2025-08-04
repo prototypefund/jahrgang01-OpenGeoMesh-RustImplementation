@@ -66,6 +66,14 @@ pub struct Discovery {
     /// The signatory used to sign outgoing request to confirm its origin.
     /// The signatory is optional but it MUST contain `id` and `publicKeyPem`.
     pub public_key: Option<PublicKey>,
+    /// Optional URL path of a web page where a user can accept an invite, when
+    /// query parameters "token" and "providerDomain" are provided. 
+    /// Implementations that offer the invites capability SHOULD provide this URL
+    /// as well in order to enhance the UX of the Invite Flow. If for example 
+    /// "/index.php/apps/sciencemesh/accept" is specified here then a 
+    /// Where-Are-You-From page could redirect the end-user to 
+    /// /index.php/apps/sciencemesh/accept?token=zi5kooKu3ivohr9a&providerDomain=example.com.
+    pub invite_accept_dialog: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
