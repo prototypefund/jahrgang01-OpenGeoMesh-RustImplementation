@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use users::{Users, UsersCache};
+use uzers::{Users, UsersCache};
 
 use crate::users::{User, UserRepo, UserRepoError};
 
@@ -23,8 +23,8 @@ impl Default for UnixUserRepo {
     }
 }
 
-impl From<Arc<users::User>> for User {
-    fn from(value: Arc<users::User>) -> Self {
+impl From<Arc<uzers::User>> for User {
+    fn from(value: Arc<uzers::User>) -> Self {
         Self {
             id: value.name().to_string_lossy().to_string(),
             name: value.name().to_string_lossy().to_string(),
