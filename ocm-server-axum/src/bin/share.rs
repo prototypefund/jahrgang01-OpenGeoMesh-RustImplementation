@@ -1,3 +1,4 @@
+use std::env::home_dir;
 use std::{env, process::exit};
 
 use http::Uri;
@@ -20,7 +21,7 @@ async fn main() {
         exit(1);
     };
 
-    let resource_repo = Fs::new("/home/matthias/");
+    let resource_repo = Fs::new(home_dir().unwrap());
 
     let resource = if let Some(resource) = args.get(2) {
         resource_repo
