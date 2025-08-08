@@ -18,6 +18,7 @@ impl From<std::io::Error> for ResourceError {
 /// limited to: a file or folder, a video call, a contact, a printer queue, etc.
 pub trait Resource {
     fn uri(&self) -> &str;
+    fn name(&self) -> &str;
 }
 
 pub mod fs {
@@ -81,9 +82,16 @@ pub mod fs {
         fn uri(&self) -> &str {
             match self {
                 // FIXME this will fail on some paths!
-                FsResource::File(path_buf) => path_buf.as_path().as_os_str().to_str().unwrap(),
-                FsResource::Dir(path_buf) => path_buf.as_path().as_os_str().to_str().unwrap(),
-            }
+                FsResource::File(path_buf) => path_buf,
+                FsResource::Dir(path_buf) => path_buf,
+            }.as_path().as_os_str().to_str().unwrap()
+        }
+
+        fn name(&self) -> &str {
+            match self {
+                FsResource::File(path_buf) => path_buf,
+                FsResource::Dir(path_buf) => path_buf,
+            }.file_name().unwrap().to_str().unwrap()
         }
     }
 }

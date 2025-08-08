@@ -1,12 +1,13 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
+    fmt::Debug
 };
 
 use ocm_types::{error::Error, share::{NewShare, SendingServer}};
 use serde::Serialize;
 
-pub trait ShareRepo: Clone + Send + Sync {
+pub trait ShareRepo: Debug + Clone + Send + Sync {
     fn insert(
         &self,
         sending_server: SendingServer,

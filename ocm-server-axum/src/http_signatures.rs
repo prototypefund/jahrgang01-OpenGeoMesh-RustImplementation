@@ -162,6 +162,7 @@ pub async fn with_http_signature(
         HeaderValue::from_str(parts.uri.authority().map(|a| a.as_str()).unwrap_or(""))
             .expect("Failed to add host as header. This should never happen"),
     );
+    // FIXME make sure date header is set
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 
     // set signature with custom signature name
@@ -262,7 +263,7 @@ async fn receiver_ed25519<B>(
 where
     B: http_body::Body + Send + Sync,
 {
-    // verify signature with checking key_id
+    // FIXME make sure all required signature components are available
     req.verify_message_signature(public_key, Some(key_id)).await
 }
 

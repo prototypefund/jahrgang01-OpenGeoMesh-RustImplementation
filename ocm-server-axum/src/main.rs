@@ -141,9 +141,8 @@ async fn list_received_shares<T: ShareRepo>(
     State(received_shares): State<T>,
     Extension(user): Extension<User>,
 ) -> impl IntoResponse {
-    dbg!(user);
     match received_shares
-        .get_by_recipient("matthias@localhost:3000")
+        .get_by_recipient(&format!("{}@localhost:3000", user.id))
         .await
     {
         Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),

@@ -50,5 +50,6 @@ pub async fn handler<S: ShareRepo, U: UserRepo>(
     .map_err(|e| (e.status_code(), Json(e)))
     .map(|resp| (StatusCode::CREATED, Json(resp)));
     println!("{:?}", &res);
+    println!("{:?}", &state.shares);
     res
 }

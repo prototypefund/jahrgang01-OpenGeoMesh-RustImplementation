@@ -33,7 +33,7 @@ async fn main() {
 
     let new_share = NewShare {
         share_with: target.authority().expect("Invalid target!").to_string(),
-        name: "Test Share".to_string(),
+        name: resource.name().to_string(),
         description: None,
         provider_id: "test".to_string(),
         owner: format!("{}@test", env::var("USERNAME").unwrap()),
