@@ -108,11 +108,26 @@ pub enum Criterium {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Capability {
+    /// to indicate that this OCM sServer can apply a Sending Server's MFA requirements for 
+    /// a Share on their behalf.
     EnforceMfa,
+    /// to indicate that this OCM sServer can append a relative URI to the path listed for 
+    /// WebDAV in the appropriate resourceTypes entry
     WebdavUri,
+    /// to indicate that this OCM Server can receive a Share Creation Notification whose 
+    /// protocol object contains one property per supported protocol instead of containing 
+    /// the standard name and options properties.
     ProtocolObject,
+    /// to indicate the server would support acting as an Invite Sender or Invite Receiver 
+    /// OCM Server. This might be useful for suggesting to a user that existing contacts 
+    /// might be upgraded to the more secure (and possibly required) invite flow.
     Invites,
+    /// to indicate that this OCM Server can receive a code as part of a Share Creation 
+    /// Notification, and exchange it for a bearer token at the Sending Server's /token 
+    /// API endpoint. 
     ReceiveCode,
+    /// to indicate that this OCM Server exposes a WAYF Page to facilitate the Invite flow. 
+    InviteWayf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

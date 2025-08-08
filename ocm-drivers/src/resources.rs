@@ -14,6 +14,8 @@ impl From<std::io::Error> for ResourceError {
     }
 }
 
+/// the piece of data or interaction to which access is being granted, including but not 
+/// limited to: a file or folder, a video call, a contact, a printer queue, etc.
 pub trait Resource {
     fn uri(&self) -> &str;
 }

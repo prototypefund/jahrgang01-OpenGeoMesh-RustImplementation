@@ -8,7 +8,7 @@ use http::{
 };
 use ocm_types::{
     common::ShareType,
-    discovery::{Criterium, Discovery},
+    discovery::{Capability, Criterium, Discovery},
     error::{Error, ValidationError},
     share::{NewShare, SendingServer, ShareCreationResponse},
 };
@@ -17,7 +17,10 @@ use serde::Serialize;
 use crate::{
     common::HttpClient,
     discovery::DiscoveryError,
-    drivers::{shares::{ShareRepo, ShareRepoError}, users::{UserRepo, UserRepoError}},
+    drivers::{
+        shares::{ShareRepo, ShareRepoError},
+        users::{UserRepo, UserRepoError},
+    },
 };
 
 pub const SHARE_ENDPOINT: &str = "/shares";
@@ -130,7 +133,6 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     // check if
     // TODO check if receiver supports share type
     // TODO no keypair is trusted or discoverable from the FQDN part of the sender field in the request body
-    // TODO the keypair used to generate the HTTP Signature doesn't match the one trusted or discoverable from the FQDN part of the sender field in the request body
 
     if criteria.contains(&Criterium::HttpRequestSignatures) {
         match authenticated_sending_server {
@@ -138,7 +140,9 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
             None => {
                 Err(ReceiveShareError::MissingHttpSignature)?;
             }
-            // the HTTP Signature is not valid
+            // the keypair used to generate the HTTP Signature doesn't match the one 
+            // trusted or discoverable from the FQDN part of the sender field in the 
+            // request body
             Some(authenticated_sending_server)
                 if sending_server != authenticated_sending_server =>
             {
@@ -242,7 +246,7 @@ pub async fn send_share<S: ShareRepo>(
     };
 
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
-    // shares to "legacy webdav" shares for v1.0
+    // shares to "legacy webdav" shares if "protocol-object" is not supported bei the server.
     // TODO should this be done here or left to the caller?
     try_convert_to_legacy_share(&mut new_share, receiving_server)?;
 
@@ -312,7 +316,12 @@ fn try_convert_to_legacy_share(
     new_share: &mut NewShare,
     recieving_server: &ocm_types::discovery::Discovery,
 ) -> Result<(), ShareError> {
-    if recieving_server.api_version.starts_with("1.0") && &new_share.protocol.name == "multi" {
+    if recieving_server
+        .capabilities
+        .as_ref()
+        .is_some_and(|c| !c.contains(&Capability::ProtocolObject))
+        && &new_share.protocol.name == "multi"
+    {
         if new_share.protocol.webapp.is_some()
             || new_share.protocol.datatx.is_some()
             || !new_share.protocol.additional_protocols.is_empty()
@@ -339,8 +348,11 @@ mod tests {
     use http::Uri;
     use ocm_types::{discovery::Discovery, share::WebDavPermissions};
 
-    use crate::drivers::{shares::InMemoryShareRepo, users::{InMemoryUserRepo, User}};
-    
+    use crate::drivers::{
+        shares::InMemoryShareRepo,
+        users::{InMemoryUserRepo, User},
+    };
+
     use super::*;
 
     struct TestClient<U: UserRepo, R: ShareRepo, S: ShareRepo> {

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
 use ocm_types::{
     common::ShareType,
-    discovery::{Criterium, Discovery, PublicKey, Resource},
+    discovery::{Capability, Criterium, Discovery, PublicKey, Resource},
 };
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
@@ -17,6 +17,15 @@ pub struct AppState {
     public_key: Option<String>,
 }
 
+/// Following RFC 8615, this endpoint returns the properties and
+/// capabilities offered by an OCM Server. This endpoint is to be served at
+/// the OCM server's FQDN, e.g. as in
+/// `https://my-cloud-storage.org/.well-known/ocm`. See [OCM API
+/// Discovery](https://github.com/cs3org/OCM-API/blob/develop/IETF-RFC.md#ocm-api-discovery)
+/// capabilities offered by an OCM Server. This endpoint MUST be
+/// served at the OCM Server's root FQDN, e.g. as in
+/// `https://my-cloud-storage.org/.well-known/ocm`. See [OCM API Discovery](https://github.com/cs3org/OCM-API/blob/develop/IETF-RFC.md#ocm-api-discovery)
+/// for more details.
 pub async fn discovery(scheme: &'static str, require_signature: bool) -> Router {
     let public_key = if require_signature {
         Some(
@@ -52,7 +61,7 @@ pub async fn handler(
     // TODO this should be generated from config
     let discovery = Discovery {
         enabled: true,
-        api_version: "1.2.0-wip".to_string(),
+        api_version: "1.2.1-wip".to_string(),
         endpoint: format!("{scheme}://{fqdn}"),
         // resources as provided by nextcloud
         resource_types: vec![Resource {
@@ -62,6 +71,7 @@ pub async fn handler(
                 vec![("webdav".to_string(), "/res/webdav".to_string())].into_iter(),
             ),
         }],
+        capabilities: Some(vec![Capability::ProtocolObject]),
         criteria: if require_signature {
             Some(vec![Criterium::HttpRequestSignatures])
         } else {

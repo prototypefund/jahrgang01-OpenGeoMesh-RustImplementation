@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::common::ShareType;
 
@@ -47,7 +47,7 @@ pub struct NewShare {
     pub sender_display_name: Option<String>,
     /// Recipient share type
     pub share_type: ShareType,
-    /// Resource type (file, folder, calendar, contact, ...)
+    /// Resource type (file, calendar, contact, ...)
     /// example: file
     pub resource_type: String,
     /// The expiration time for the share, in seconds of UTC time since
@@ -61,7 +61,7 @@ pub struct NewShare {
     pub protocol: Protocol,
 }
 
-/// The Sending Server 
+/// The Sending Server
 /// * holds the Resource ("file server" or "Entreprise File Sync and Share (EFSS) server" role), provides access to it (by exposing at least one "API"),
 /// * takes the decision to create the Share based on user interface gestures from the Sending Party (the "Authorization Server" role in OAuth)
 /// * takes the decision about authorizing attempts to access the Resource (the "Resource Server" role in OAuth)
@@ -70,9 +70,13 @@ pub struct NewShare {
 pub struct SendingServer(String);
 
 impl NewShare {
-    /// Get the Sending Server from the sender of the share. 
+    /// Get the Sending Server from the sender of the share.
     pub fn sending_server(&self) -> Option<SendingServer> {
-        self.sender.split("@").last().and_then(|host| host.split(&[':', '/'][..]).next()).map(|fqdn: &str| fqdn.into())
+        self.sender
+            .split("@")
+            .last()
+            .and_then(|host| host.split(&[':', '/'][..]).next())
+            .map(|fqdn: &str| fqdn.into())
     }
 }
 
@@ -82,7 +86,6 @@ impl<T: Into<String>> From<T> for SendingServer {
         Self(value.into())
     }
 }
-
 
 /// JSON object with specific options for each protocol.
 ///
@@ -137,7 +140,7 @@ impl<T: Into<String>> From<T> for SendingServer {
 ///             WebDavPermissions::Read,
 ///             WebDavPermissions::Write,
 ///         ],
-///         requirements: vec![] 
+///         requirements: vec![]
 ///     }),
 ///     ..Default::default()
 /// };
@@ -176,7 +179,7 @@ impl<T: Into<String>> From<T> for SendingServer {
 ///         ],
 ///         requirements: vec![
 ///             WebDavRequirements::MfaEnforced
-///         ] 
+///         ]
 ///     }),
 ///     webapp: Some(WebAppProperties{
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
@@ -186,7 +189,7 @@ impl<T: Into<String>> From<T> for SendingServer {
 ///     datatx: Some(DataTxProperties{
 ///         src_uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: "hfiuhworzwnur98d3wjiwhr".to_string(),
-///         size: 100000
+///         size: Some(100000)
 ///     }),
 ///     ..Default::default()
 /// };
@@ -361,12 +364,12 @@ pub struct WebAppProperties {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WebAppViewMode {
-    /// `view` allows access to the web app in view-only mode.
-    View,
-    /// `read` allows read and download access via the web app.
+    /// `read` allows read-only access including download of a copy.
     Read,
-    /// `write` allows full editing rights via the web app.
+    /// `write` allows create, update, and delete rights on the resource.
     Write,
+    /// `share` allows re-sharing rights on the resource.
+    Share,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -389,7 +392,7 @@ pub struct DataTxProperties {
     /// concerns.
     pub src_uri: String,
     /// The size of the file to be transferred from the sending server.
-    pub size: u64,
+    pub size: Option<u64>,
 }
 
 /// Consumer successfully received the share. The response might contain
@@ -397,8 +400,8 @@ pub struct DataTxProperties {
 /// experience improvement.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ShareCreationResponse{
+pub struct ShareCreationResponse {
     /// display name of the recipient
     /// example: John Doe
-    pub recipient_display_name: Option<String>
+    pub recipient_display_name: Option<String>,
 }
