@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
+use crate::users::{User, UserRepo, UserRepoError};
 use uzers::{Users, UsersCache};
 
-use crate::users::{User, UserRepo, UserRepoError};
 
 #[derive(Clone)]
 pub struct UnixUserRepo {
@@ -23,11 +23,13 @@ impl Default for UnixUserRepo {
     }
 }
 
-impl From<Arc<uzers::User>> for User {
-    fn from(value: Arc<uzers::User>) -> Self {
+struct UzersUser(Arc<uzers::User>);
+
+impl From<UzersUser> for User {
+    fn from(value: UzersUser) -> Self {
         Self {
-            id: value.name().to_string_lossy().to_string(),
-            name: value.name().to_string_lossy().to_string(),
+            id: value.0.name().to_string_lossy().to_string(),
+            name: value.0.name().to_string_lossy().to_string(),
         }
     }
 }
@@ -35,12 +37,12 @@ impl From<Arc<uzers::User>> for User {
 impl UserRepo for UnixUserRepo {
     async fn insert(
         &self,
-        _user: crate::users::User,
-    ) -> Result<Option<crate::users::User>, crate::users::UserRepoError> {
+        _user: User,
+    ) -> Result<Option<User>, UserRepoError> {
         unimplemented!("UnixUserRepo is readonly!")
     }
 
-    async fn get(&self, user_id: &str) -> Result<crate::users::User, crate::users::UserRepoError> {
+    async fn get(&self, user_id: &str) -> Result<User, UserRepoError> {
         if user_id == "root" {
             Err(UserRepoError::NotFound("root".to_string()))?
         };
@@ -48,6 +50,7 @@ impl UserRepo for UnixUserRepo {
             .users
             .lock()?
             .get_user_by_name(user_id)
+            .map(UzersUser)
             .ok_or(UserRepoError::NotFound(user_id.to_string()))?
             .into())
     }
@@ -55,7 +58,7 @@ impl UserRepo for UnixUserRepo {
     async fn remove(
         &self,
         _user_id: &str,
-    ) -> Result<crate::users::User, crate::users::UserRepoError> {
+    ) -> Result<User, UserRepoError> {
         unimplemented!("UnixUserRepo is readonly!")
     }
 }

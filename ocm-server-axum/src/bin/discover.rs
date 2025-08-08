@@ -15,5 +15,5 @@ async fn main() {
     };
 
     let discovery = discover(&ReqwestClient, &target).await;
-    println!("{:#?}", discovery);
+    println!("{discovery:#?}");
 }

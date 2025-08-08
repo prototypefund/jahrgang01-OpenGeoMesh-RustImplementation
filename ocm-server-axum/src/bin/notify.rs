@@ -32,6 +32,6 @@ async fn main() {
     };
 
     let notification_response = send_notification(&ReqwestClient, &target, notification).await;
-    println!("{:#?}", notification_response);
+    println!("{notification_response:#?}");
 }
 

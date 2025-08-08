@@ -1100,6 +1100,7 @@ version = "0.1.0"
 dependencies = [
  "http",
  "ocm-types",
+ "opencloudmesh",
  "serde",
  "uzers",
 ]
@@ -1154,7 +1155,6 @@ name = "opencloudmesh"
 version = "0.1.0"
 dependencies = [
  "http",
- "ocm-drivers",
  "ocm-types",
  "serde",
  "serde_json",

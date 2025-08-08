@@ -6,4 +6,5 @@ pub mod notifications;
 pub mod http_signatures;
 pub mod http_client;
 
+#[cfg(feature = "htpasswd-users")]
 pub mod auth;

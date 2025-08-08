@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::middleware::Next;
 use axum::response::Response;
 use htpasswd_verify::Htpasswd;
-use ocm_drivers::users::User;
+use opencloudmesh::drivers::users::User;
 use std::sync::Arc;
 
 pub async fn htpasswd_basic_auth(

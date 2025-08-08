@@ -1,29 +1,29 @@
-use std::{fs::File, sync::Arc};
-
 use axum::{
-    Extension, Json, Router, error_handling::HandleErrorLayer, extract::State,
-    response::IntoResponse, routing::get,
+    Json, Router, error_handling::HandleErrorLayer, routing::get,
 };
 use http::StatusCode;
 
 #[cfg(feature = "htpasswd-users")]
-use ocm_drivers::htpasswd_users::HtpasswdUserRepo;
+use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
 #[cfg(feature = "htpasswd-users")]
 use ocm_server_axum::auth;
 #[cfg(feature = "htpasswd-users")]
 use htpasswd_verify::Htpasswd;
+#[cfg(feature = "htpasswd-users")]
+use std::{fs::File, sync::Arc};
+#[cfg(feature = "htpasswd-users")]
+use axum::{Extension, response::IntoResponse, extract::State};
+#[cfg(feature = "htpasswd-users")]
+use opencloudmesh::drivers::{shares::ShareRepo, users::User};
 
 #[cfg(feature = "unix-users")]
-use ocm_drivers::unix_users::UnixUserRepo;
+use ocm_drivers::users::unix::UnixUserRepo;
 #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
-use ocm_drivers::users::InMemoryUserRepo;
-use ocm_drivers::{
-    shares::{InMemoryShareRepo, ShareRepo},
-    users::User,
-};
+use opencloudmesh::drivers::users::InMemoryUserRepo;
 use ocm_server_axum::{
     discovery::discovery, notifications::notifications, shares::receiving_server,
 };
+use opencloudmesh::drivers::shares::InMemoryShareRepo;
 use serde_json::json;
 use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
@@ -54,6 +54,7 @@ async fn main() {
     #[cfg(feature = "unix-users")]
     let users = UnixUserRepo::default();
 
+    #[cfg(feature = "htpasswd-users")]
     let htpasswd_path = "htpasswd";
     #[cfg(feature = "htpasswd-users")]
     let (users, htpasswd_verify) = {
@@ -135,6 +136,7 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
+#[cfg(feature = "htpasswd-users")]
 async fn list_received_shares<T: ShareRepo>(
     State(received_shares): State<T>,
     Extension(user): Extension<User>,

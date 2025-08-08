@@ -6,10 +6,6 @@ use http::{
     StatusCode, Uri,
     uri::{Builder, InvalidUri},
 };
-use ocm_drivers::{
-    shares::{ShareRepo, ShareRepoError},
-    users::{UserRepo, UserRepoError},
-};
 use ocm_types::{
     common::ShareType,
     discovery::{Criterium, Discovery},
@@ -18,7 +14,11 @@ use ocm_types::{
 };
 use serde::Serialize;
 
-use crate::{common::HttpClient, discovery::DiscoveryError};
+use crate::{
+    common::HttpClient,
+    discovery::DiscoveryError,
+    drivers::{shares::{ShareRepo, ShareRepoError}, users::{UserRepo, UserRepoError}},
+};
 
 pub const SHARE_ENDPOINT: &str = "/shares";
 
@@ -96,7 +96,7 @@ impl From<UserRepoError> for ReceiveShareError {
 impl From<ShareRepoError> for ReceiveShareError {
     fn from(value: ShareRepoError) -> Self {
         match value {
-            ocm_drivers::shares::ShareRepoError::NotFound => panic!("This should not happen"),
+            ShareRepoError::NotFound => panic!("This should not happen"),
         }
     }
 }
@@ -337,12 +337,10 @@ fn try_convert_to_legacy_share(
 #[cfg(test)]
 mod tests {
     use http::Uri;
-    use ocm_drivers::{
-        shares::InMemoryShareRepo,
-        users::{InMemoryUserRepo, User},
-    };
     use ocm_types::{discovery::Discovery, share::WebDavPermissions};
 
+    use crate::drivers::{shares::InMemoryShareRepo, users::{InMemoryUserRepo, User}};
+    
     use super::*;
 
     struct TestClient<U: UserRepo, R: ShareRepo, S: ShareRepo> {
@@ -375,7 +373,7 @@ mod tests {
                     "test-receiver.example.org",
                     serde_json::from_value(body).unwrap(),
                     vec![Criterium::HttpRequestSignatures],
-                    Some("test-provider.example.org".into())
+                    Some("test-provider.example.org".into()),
                 )
                 .await
                 .map(|ok| serde_json::to_string(&ok).unwrap())

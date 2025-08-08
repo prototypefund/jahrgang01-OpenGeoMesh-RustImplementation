@@ -1,10 +1,9 @@
 use http::{uri::{Builder, InvalidUri}, StatusCode, Uri};
-use ocm_drivers::shares::ShareRepo;
 use ocm_types::{error::Error, notification::NewNotification, share::SendingServer};
 
 use crate::{
     common::HttpClient,
-    discovery::{DiscoveryError, discover},
+    discovery::{discover, DiscoveryError}, drivers::shares::{ShareRepo, ShareRepoError},
 };
 
 pub const NOTIFICATION_ENDPOINT: &str = "/notifications";
@@ -78,7 +77,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
             .await
             .map(|_| ())
             .map_err(|e| match e {
-                ocm_drivers::shares::ShareRepoError::NotFound => (
+                ShareRepoError::NotFound => (
                     StatusCode::NOT_FOUND,
                     Error {
                         message: "Share not found".to_string(),
@@ -91,7 +90,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
             .await
             .map(|_| ())
             .map_err(|e| match e {
-                ocm_drivers::shares::ShareRepoError::NotFound => (
+                ShareRepoError::NotFound => (
                     StatusCode::NOT_FOUND,
                     Error {
                         message: "Share not found".to_string(),
@@ -104,7 +103,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
                 .get_by_sender(&notification.provider_id)
                 .await
                 .map_err(|e| match e {
-                    ocm_drivers::shares::ShareRepoError::NotFound => (
+                    ShareRepoError::NotFound => (
                         StatusCode::NOT_FOUND,
                         Error {
                             message: "Share not found".to_string(),
@@ -141,9 +140,9 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
 #[cfg(test)]
 mod tests {
     use http::Uri;
-    use ocm_drivers::shares::InMemoryShareRepo;
     use ocm_types::{discovery::Discovery, share::{NewShare, WebDavPermissions}};
 
+    use crate::drivers::shares::InMemoryShareRepo;
 
     use super::*;
 

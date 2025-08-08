@@ -13,6 +13,6 @@ The implementation is splitted into multiple crates:
 | Crate | Repo | Description |
 | --- | --- | --- |
 | ocm-types | [ocm-types](./ocm-types) | Provides the types necessary to implement the OCM Spec |
-| ocm-drivers | [ocm-drivers](./ocm-drivers) | Provides utilities to implement a OCM service and provide persistence |
+| ocm-drivers | [ocm-drivers](./ocm-drivers) | Provides optional utilities to implement a OCM service and provide persistence |
 | opencloudmesh | [opencloudmesh](./opencloudmesh) | Implementation of the OCM protocol |
 | ocm-server-axum | [ocm-server-axum](./ocm-server-axum) | Implementation of the OCM API using [axum](https://docs.rs/axum/latest/axum/) |

@@ -3,9 +3,8 @@ use axum::{
     routing::post,
 };
 use http::StatusCode;
-use ocm_drivers::{shares::ShareRepo, users::UserRepo};
 use ocm_types::{discovery::Criterium, share::{NewShare, SendingServer, ShareCreationResponse}};
-use opencloudmesh::share::{SHARE_ENDPOINT, receive_share};
+use opencloudmesh::{drivers::{shares::ShareRepo, users::UserRepo}, share::{receive_share, SHARE_ENDPOINT}};
 use tower_allowed_hosts::Host;
 
 use crate::http_signatures::ocm_signature_validation_middleware;

@@ -1,10 +1,9 @@
 use axum::{extract::State, middleware::from_fn, routing::post, Extension, Json, Router};
 use http::StatusCode;
-use ocm_drivers::shares::ShareRepo;
 use ocm_types::{
     error::Error, notification::NewNotification, share::SendingServer
 };
-use opencloudmesh::notifications::{receive_notification, NOTIFICATION_ENDPOINT};
+use opencloudmesh::{drivers::shares::ShareRepo, notifications::{receive_notification, NOTIFICATION_ENDPOINT}};
 
 use crate::http_signatures::ocm_signature_validation_middleware;
 

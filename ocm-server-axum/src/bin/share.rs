@@ -3,10 +3,10 @@ use std::{env, process::exit};
 use http::Uri;
 use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_drivers::resources::fs::{Fs, FsResource};
-use ocm_drivers::shares::InMemoryShareRepo;
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::share::{NewShare, WebDavPermissions};
 use opencloudmesh::discovery::discover;
+use opencloudmesh::drivers::shares::InMemoryShareRepo;
 use opencloudmesh::share::send_share;
 
 #[tokio::main]
@@ -61,7 +61,7 @@ async fn main() {
         new_share,
     )
     .await;
-    println!("{:#?}", share_response);
+    println!("{share_response:#?}");
 }
 
 fn dummy_resource_to_webdav(resource: FsResource) -> ocm_types::share::WebDavProperties {
