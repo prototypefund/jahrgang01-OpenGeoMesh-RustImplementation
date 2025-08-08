@@ -4,8 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["unix-users"]
+default = []
 unix-users = ["dep:uzers"]
+htpasswd-users = []
 
 [dependencies]
 ocm-types = { version = "0.1.1", path = "../ocm-types" }
