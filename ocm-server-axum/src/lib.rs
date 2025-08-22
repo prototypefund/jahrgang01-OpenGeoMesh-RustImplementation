@@ -15,3 +15,8 @@ pub mod http_signatures;
 
 #[cfg(feature = "htpasswd-users")]
 pub mod auth;
+
+/// User facing API to list sent and received shares and to
+/// create or modify those shares.
+#[cfg(feature = "htpasswd-users")]
+pub mod api;
