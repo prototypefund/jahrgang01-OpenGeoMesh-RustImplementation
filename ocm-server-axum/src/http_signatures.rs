@@ -1,9 +1,11 @@
 use std::str::FromStr;
+use std::time::SystemTime;
 
 use axum::body::Bytes;
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use ed25519_compact::SecretKey;
+use http::header::DATE;
 use http::HeaderValue;
 use http::Request;
 use http::Response;
@@ -162,6 +164,8 @@ pub async fn with_http_signature(
         HeaderValue::from_str(parts.uri.authority().map(|a| a.as_str()).unwrap_or(""))
             .expect("Failed to add host as header. This should never happen"),
     );
+    let now = time_format::now().expect("Failed to get time");
+    parts.headers.entry(DATE).or_insert(HeaderValue::from_str(&time_format::format_iso8601_utc(now).unwrap()).unwrap());
     // FIXME make sure date header is set
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 

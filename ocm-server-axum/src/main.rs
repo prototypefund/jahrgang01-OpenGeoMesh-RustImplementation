@@ -1,9 +1,10 @@
 use axum::{Json, Router, error_handling::HandleErrorLayer, routing::get};
 use http::StatusCode;
 
+use ocm_drivers::resources::fs::Fs;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
-use std::io::read_to_string;
+use std::{env::home_dir, io::read_to_string};
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
 
@@ -52,6 +53,8 @@ async fn main() {
         let mut user_file = File::open(htpasswd_path).expect("htpasswd file not found");
         HtpasswdUserRepo::new(&mut user_file)
     };
+
+    let resource_repo = Fs::new(home_dir().unwrap());
 
     let sent_shares = InMemoryShareRepo::default();
     let received_shares = InMemoryShareRepo::default();
@@ -112,6 +115,7 @@ async fn main() {
                 .expect("failed to read htpasswd file"),
             sent_shares,
             received_shares,
+            resource_repo,
         ),
     );
 

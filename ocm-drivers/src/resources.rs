@@ -1,5 +1,7 @@
-pub trait ResourceRepo<T: Resource> {
-    fn get_resource(&self, resource_id: &str) -> Result<T, ResourceError>;
+pub trait ResourceRepo: Clone + Send + Sync {
+    type Item: Resource + Send;
+
+    fn get_resource(&self, resource_id: &str) -> Result<Self::Item, ResourceError>;
 }
 
 #[derive(Debug)]
@@ -16,9 +18,12 @@ impl From<std::io::Error> for ResourceError {
 
 /// the piece of data or interaction to which access is being granted, including but not 
 /// limited to: a file or folder, a video call, a contact, a printer queue, etc.
-pub trait Resource {
+pub trait Resource: Clone {
     fn uri(&self) -> &str;
+    /// Display Name of this resource e.g. "Examplefolder"
     fn name(&self) -> &str;
+    /// A supported resource type (file, folder, calendar, contact, ...)
+    fn resource_type(&self) -> &str;
 }
 
 pub mod fs {
@@ -26,6 +31,7 @@ pub mod fs {
 
     use super::{Resource, ResourceError, ResourceRepo};
 
+    #[derive(Debug, Clone)]
     pub struct Fs {
         base_path: PathBuf,
     }
@@ -38,7 +44,9 @@ pub mod fs {
         }
     }
 
-    impl ResourceRepo<FsResource> for Fs {
+    impl ResourceRepo for Fs {
+        type Item = FsResource;
+
         fn get_resource(&self, resource_id: &str) -> Result<FsResource, super::ResourceError> {
             let path: PathBuf = resource_id.into();
             dbg!(&path);
@@ -54,6 +62,7 @@ pub mod fs {
         }
     }
 
+    #[derive(Debug, Clone)]
     pub enum FsResource {
         File(PathBuf),
         Dir(PathBuf),
@@ -92,6 +101,13 @@ pub mod fs {
                 FsResource::File(path_buf) => path_buf,
                 FsResource::Dir(path_buf) => path_buf,
             }.file_name().unwrap().to_str().unwrap()
+        }
+
+        fn resource_type(&self) -> &str {
+            match self {
+                FsResource::File(_) => "file",
+                FsResource::Dir(_) => "folder",
+            }
         }
     }
 }
