@@ -5,6 +5,7 @@ use http::Uri;
 use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_drivers::resources::fs::{Fs, FsResource};
 use ocm_server_axum::http_client::ReqwestClient;
+use ocm_types::common::OcmAddress;
 use ocm_types::share::{NewShare, WebDavPermissions};
 use opencloudmesh::discovery::discover;
 use opencloudmesh::drivers::shares::InMemoryShareRepo;
@@ -15,7 +16,7 @@ async fn main() {
     let args: Vec<String> = env::args().collect();
 
     let target = if let Some(target) = args.get(1) {
-        Uri::try_from(target).expect("Invalid target!")
+        OcmAddress::try_from(target.as_str()).expect("Invalid target!")
     } else {
         eprintln!("No recipient provided!");
         exit(1);
@@ -33,12 +34,12 @@ async fn main() {
     };
 
     let new_share = NewShare {
-        share_with: target.authority().expect("Invalid target!").to_string(),
+        share_with: target.clone(),
         name: resource.name().to_string(),
         description: None,
         provider_id: "test".to_string(),
         owner: format!("{}@test", env::var("USERNAME").unwrap()),
-        sender: format!("{}@localhost:3000", env::var("USERNAME").unwrap()),
+        sender: format!("{}@localhost:3000", env::var("USERNAME").unwrap()).try_into().expect("Invalid OCM Address"),
         owner_display_name: Some(env::var("USERNAME").unwrap()),
         sender_display_name: Some(env::var("USERNAME").unwrap()),
         share_type: ocm_types::common::ShareType::User,
@@ -52,7 +53,7 @@ async fn main() {
         },
     };
 
-    let receiving_server = discover(&ReqwestClient, &target)
+    let receiving_server = discover(&ReqwestClient, &Uri::try_from(target.get_server_url()).unwrap(), true)
         .await
         .expect("Discovery failed!");
     let share_response = send_share(

@@ -1,9 +1,19 @@
-use http::{uri::{Builder, InvalidUri}, StatusCode, Uri};
-use ocm_types::{error::Error, notification::NewNotification, share::SendingServer};
+use http::{
+    StatusCode, Uri,
+    uri::{Builder, InvalidUri},
+};
+use ocm_types::{
+    common::OcmAddress,
+    discovery::Discovery,
+    error::{Error, ValidationError},
+    notification::NewNotification,
+    share::SendingServer,
+};
 
 use crate::{
     common::HttpClient,
-    discovery::{discover, DiscoveryError}, drivers::shares::{ShareRepo, ShareRepoError},
+    discovery::DiscoveryError,
+    drivers::shares::{ShareRepo, ShareRepoError},
 };
 
 pub const NOTIFICATION_ENDPOINT: &str = "/notifications";
@@ -14,6 +24,7 @@ pub enum NotificationError {
     InvalidOcmEndpoint(InvalidUri),
     SerdeError(serde_json::Error),
     RequestError(String),
+    Error(String),
 }
 
 impl From<serde_json::Error> for NotificationError {
@@ -30,12 +41,12 @@ impl From<DiscoveryError> for NotificationError {
 
 pub async fn send_notification(
     client: &impl HttpClient,
-    destination_fqdn: &Uri,
+    ocm_server: &Discovery,
     notification: NewNotification,
 ) -> Result<String, NotificationError> {
-    let receiving_server = discover(client, destination_fqdn).await?;
-    let receiving_server_endpoint: Uri = receiving_server
-        .endpoint.as_str()
+    let receiving_server_endpoint: Uri = ocm_server
+        .endpoint
+        .as_str()
         .try_into()
         .map_err(NotificationError::InvalidOcmEndpoint)?;
 
@@ -99,8 +110,17 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
                 ),
             }),
         "USER_REMOVED" if &notification.resource_type == "user" => {
+            let sender: OcmAddress = notification.provider_id.try_into().map_err(|e| {
+                (
+                    StatusCode::NOT_FOUND,
+                    Error {
+                        message: "Invalid Provider Id".to_string(),
+                        validation_errors: vec![ValidationError{ name: None, message: Some(format!("In USER_REMOVED notifications the provider_id must be a valid OCM Address: {e}")) }],
+                    },
+                )
+            })?;
             for share in received_shares
-                .get_by_sender(&notification.provider_id)
+                .get_by_sender(&sender)
                 .await
                 .map_err(|e| match e {
                     ShareRepoError::NotFound => (
@@ -114,15 +134,18 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
                 // TODO switch to stream to delete multiple shares concurrently?
                 .iter()
             {
-                sent_shares.remove(sending_server.clone(), &share.provider_id).await.map_err(|_| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Error {
-                            message: "Failed to delete received shares from sender".to_string(),
-                            validation_errors: vec![],
-                        },
-                    )
-                })?;
+                sent_shares
+                    .remove(sending_server.clone(), &share.provider_id)
+                    .await
+                    .map_err(|_| {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Error {
+                                message: "Failed to delete received shares from sender".to_string(),
+                                validation_errors: vec![],
+                            },
+                        )
+                    })?;
             }
 
             Ok(())
@@ -140,9 +163,12 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
 #[cfg(test)]
 mod tests {
     use http::Uri;
-    use ocm_types::{discovery::Discovery, share::{NewShare, WebDavPermissions}};
+    use ocm_types::{
+        discovery::Discovery,
+        share::{NewShare, WebDavPermissions},
+    };
 
-    use crate::drivers::shares::InMemoryShareRepo;
+    use crate::{discovery::discover, drivers::shares::InMemoryShareRepo};
 
     use super::*;
 
@@ -228,20 +254,25 @@ mod tests {
         // check if notification SHARE_DECLINED failes if notification does not exist
         send_notification(
             &client,
-            &"test-provider.example.org".try_into().unwrap(),
+            &discover(
+                &client,
+                &"test-provider.example.org".try_into().unwrap(),
+                false,
+            )
+            .await
+            .unwrap(),
             notification_share_declined.clone(),
         )
         .await
         .expect_err("There are no shares, SHARE_DECLINED notification should have failed!");
 
-
         let new_share = NewShare {
-            share_with: "recipient@test-receiver.example.org".to_string(),
+            share_with: "recipient@test-receiver.example.org".try_into().unwrap(),
             name: "Test Share".to_string(),
             description: None,
             provider_id: "test-share".to_string(),
             owner: "owner@test-provider.example.org".to_string(),
-            sender: "owner@test-provider.example.org".to_string(),
+            sender: "owner@test-provider.example.org".try_into().unwrap(),
             owner_display_name: None,
             sender_display_name: None,
             share_type: ocm_types::common::ShareType::User,
@@ -260,12 +291,23 @@ mod tests {
             },
         };
 
-        client.sent_shares.insert("test-provider.example.org".into(), new_share).await.unwrap();
+        client
+            .sent_shares
+            .insert("test-provider.example.org".into(), new_share)
+            .await
+            .unwrap();
         send_notification(
             &client,
-            &"test-provider.example.org".try_into().unwrap(),
+            &discover(
+                &client,
+                &"test-provider.example.org".try_into().unwrap(),
+                false,
+            )
+            .await
+            .unwrap(),
             notification_share_declined,
         )
-        .await.expect("Notification should have been successful");
+        .await
+        .expect("Notification should have been successful");
     }
 }

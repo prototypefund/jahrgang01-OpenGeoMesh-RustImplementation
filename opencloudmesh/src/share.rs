@@ -111,7 +111,7 @@ impl From<ShareRepoError> for ReceiveShareError {
 ///
 /// * `share_repo` acceptable received shares are stored in this share repo
 /// * `user_repo` the provided [UserRepo] is used to check if the recipient exists on this server.
-/// * `recipient_fqdn` the fqdn is used to check if the fqdn of the recipient is correct.
+/// * `ocm_server_fqdn` the fqdn of the OCM Server is used to check if the fqdn of the recipient matches.
 /// * `new_share` the received share
 /// * `criteria` what to check when validating the `new_share`
 ///   Server provided in `authenticated_sending_server`
@@ -121,14 +121,12 @@ impl From<ShareRepoError> for ReceiveShareError {
 pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     share_repo: &S,
     user_repo: &U,
-    recipient_fqdn: &str,
+    ocm_server_fqdn: &str,
     new_share: NewShare,
     criteria: Vec<Criterium>,
     authenticated_sending_server: Option<SendingServer>,
 ) -> Result<ShareCreationResponse, ReceiveShareError> {
-    let sending_server = new_share
-        .sending_server()
-        .ok_or(ReceiveShareError::InvalidSender(new_share.sender.clone()))?;
+    let sending_server = new_share.sending_server();
 
     // check if
     // TODO check if receiver supports share type
@@ -140,12 +138,13 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
             None => {
                 Err(ReceiveShareError::MissingHttpSignature)?;
             }
-            // the keypair used to generate the HTTP Signature doesn't match the one 
-            // trusted or discoverable from the FQDN part of the sender field in the 
+            // the keypair used to generate the HTTP Signature doesn't match the one
+            // trusted or discoverable from the FQDN part of the sender field in the
             // request body
             Some(authenticated_sending_server)
                 if sending_server != authenticated_sending_server =>
             {
+                dbg!(&sending_server, &authenticated_sending_server);
                 Err(ReceiveShareError::InvalidHttpSignature)?;
             }
             Some(_) => (),
@@ -160,12 +159,15 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
 
     // check if the fqdn of the recipient matches the fqdn of this server
     // TODO is this check necessary? or should this be omitted to enable webfinger aliases?
-    let recipient_user_id = new_share
-        .share_with
-        .strip_suffix(&format!("@{recipient_fqdn}"))
-        .ok_or(ReceiveShareError::InvalidShareWith(
-            new_share.share_with.clone(),
-        ))?;
+    if new_share.share_with.get_server_url() != ocm_server_fqdn {
+        Err(ReceiveShareError::InvalidShareWith(format!(
+            "Recipient FQDN '{}' must match FQDN of this OCM Server '{}'",
+            new_share.share_with.get_server_url(),
+            ocm_server_fqdn
+        )))?
+    };
+
+    let recipient_user_id = new_share.share_with.get_identifier();
 
     let recipient = if new_share.share_type == ShareType::User {
         // check if recipient exists
@@ -208,9 +210,7 @@ pub async fn send_share<S: ShareRepo>(
     // TODO check allow list / deny list
 
     // sending_server should always be the fqdn of this (sending) server
-    let sending_server = new_share
-        .sending_server()
-        .ok_or(ShareError::InvalidSender(new_share.sender.clone()))?;
+    let sending_server = new_share.sending_server();
 
     //     The next step is for the Sending Server to additionally discover:
 
@@ -225,14 +225,14 @@ pub async fn send_share<S: ShareRepo>(
         .map_err(ShareError::InvalidOcmEndpoint)?;
 
     // TODO decide if this check is actually necessary or complicates webfinger redirect setups
-    if !new_share.share_with.ends_with(
+    if !new_share.share_with.get_server_url().ends_with(
         receiving_server_endpoint
             .authority()
             .map(|host| host.as_str())
             .unwrap_or(""),
     ) {
         Err(ShareError::InvalidShareWith(format!(
-            "FQDN of shareWith must match receving server: {} <-> {}",
+            "FQDN of shareWith must match receiving server: {} <-> {}",
             receiving_server_endpoint
                 .authority()
                 .map(|host| host.as_str())
@@ -296,7 +296,7 @@ pub enum ShareError {
     RequestError(String),
     StoringShareFailed(ShareRepoError),
     InvalidShareWith(String),
-    InvalidSender(String),
+    InvalidSender(),
 }
 
 impl From<DiscoveryError> for ShareError {
@@ -426,12 +426,12 @@ mod tests {
         receiving_server: &Discovery,
     ) {
         let new_share = NewShare {
-            share_with: "recipient@test-receiver.example.org".to_string(),
+            share_with: "recipient@test-receiver.example.org".try_into().unwrap(),
             name: "Test Share".to_string(),
             description: None,
             provider_id: "test".to_string(),
             owner: "owner@test-provider.example.org".to_string(),
-            sender: "owner@test-provider.example.org".to_string(),
+            sender: "owner@test-provider.example.org".try_into().unwrap(),
             owner_display_name: None,
             sender_display_name: None,
             share_type: ocm_types::common::ShareType::User,

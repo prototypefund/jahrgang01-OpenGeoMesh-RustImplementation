@@ -4,7 +4,7 @@ use std::{
     fmt::Debug
 };
 
-use ocm_types::{error::Error, share::{NewShare, SendingServer}};
+use ocm_types::{common::OcmAddress, error::Error, share::{NewShare, SendingServer}};
 use serde::Serialize;
 
 pub trait ShareRepo: Debug + Clone + Send + Sync {
@@ -24,13 +24,13 @@ pub trait ShareRepo: Debug + Clone + Send + Sync {
     + std::marker::Sized;
     fn get_by_sender(
         &self,
-        sender: &str,
+        sender: &OcmAddress,
     ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     fn get_by_recipient(
         &self,
-        recipient: &str,
+        recipient: &OcmAddress,
     ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
@@ -95,24 +95,24 @@ impl ShareRepo for InMemoryShareRepo {
             .ok_or(ShareRepoError::NotFound))?
     }
 
-    async fn get_by_sender(&self, sender: &str) -> Result<Vec<NewShare>, ShareRepoError> {
+    async fn get_by_sender(&self, sender: &OcmAddress) -> Result<Vec<NewShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
             .values()
-            .filter(|share| share.sender == sender)
+            .filter(|share| &share.sender == sender)
             .cloned()
             .collect())
     }
 
-    async fn get_by_recipient(&self, recipient: &str) -> Result<Vec<NewShare>, ShareRepoError> {
+    async fn get_by_recipient(&self, recipient: &OcmAddress) -> Result<Vec<NewShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
             .values()
-            .filter(|share| share.share_with == recipient)
+            .filter(|share| &share.share_with == recipient)
             .cloned()
             .collect())
     }

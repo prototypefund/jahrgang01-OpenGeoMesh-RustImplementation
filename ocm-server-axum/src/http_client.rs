@@ -37,14 +37,13 @@ impl HttpClient for ReqwestClient {
             .try_into()
             .expect("Failed to convert to reqwest request");
 
-        client
-            .call(request2)
-            .await
-            .map_err(|e| e.to_string())?
-            // .error_for_status()
-            // .map_err(|e| e.to_string())?
-            .text()
-            .await
-            .map_err(|e| e.to_string())
+        let response = client.call(request2).await.map_err(|e| e.to_string())?;
+
+        if let Err(e) = response.error_for_status_ref() {
+            let err_text = response.text().await.map_err(|e| e.to_string()).unwrap_or("(Failed to read body of Http Response Error)".to_string());
+            Err(format!("{e}: {err_text}"))?
+        } else {
+            response.text().await.map_err(|e| e.to_string())
+        }
     }
 }

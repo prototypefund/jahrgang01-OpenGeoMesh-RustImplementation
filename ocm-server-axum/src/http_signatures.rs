@@ -1,5 +1,4 @@
 use std::str::FromStr;
-use std::time::SystemTime;
 
 use axum::body::Bytes;
 use axum::middleware::Next;
@@ -194,14 +193,15 @@ pub async fn ocm_signature_validation_middleware(
             let bytes = body_bytes.to_bytes();
             let request = Request::from_parts(parts.clone(), Full::new(bytes.clone()));
 
-            let key_id = match validated_ocm_http_signature(&request).await {
+            // FIXME allow_http_fallback should be false by default!!
+            let key_id = match validated_ocm_http_signature(&request, true).await {
                 Ok(key_id) => key_id,
                 Err(e) => return e,
             };
             // Unwraps are safe here as we already know the key_id was sucessfully used for
             // discovery
             let sending_server =
-                SendingServer::from(Uri::try_from(key_id).unwrap().host().unwrap());
+                SendingServer::from(Uri::try_from(key_id).unwrap().authority().unwrap().as_str());
 
             let mut request = Request::from_parts(parts, axum::body::Body::from(bytes));
             request.extensions_mut().insert(sending_server);
@@ -213,6 +213,7 @@ pub async fn ocm_signature_validation_middleware(
 
 async fn validated_ocm_http_signature<B>(
     req: &Request<B>,
+    allow_http_fallback: bool
 ) -> Result<String, Response<axum::body::Body>>
 where
     B: http_body::Body + Send + Sync,
@@ -226,7 +227,7 @@ where
             for signature in signatures {
                 let key_id = signature.1;
 
-                let public_key = match try_discover_public_key(&key_id).await {
+                let public_key = match try_discover_public_key(&key_id, allow_http_fallback).await {
                     Ok(pk) => pk,
                     Err(e) => {
                         last_error = e;
@@ -250,9 +251,9 @@ where
     }
 }
 
-async fn try_discover_public_key(key_id: &str) -> Result<PublicKey, Response<axum::body::Body>> {
+async fn try_discover_public_key(key_id: &str, allow_http_fallback: bool) -> Result<PublicKey, Response<axum::body::Body>> {
     let fqdn = Uri::from_str(key_id).unwrap();
-    let sender_discovery = discover(&ReqwestClient, &fqdn).await.unwrap();
+    let sender_discovery = discover(&ReqwestClient, &fqdn, allow_http_fallback).await.unwrap();
     let public_key = PublicKey::from_pem(&sender_discovery.public_key.unwrap().public_key_pem)
         .map_err(sig_error_to_response)?;
     Ok(public_key)

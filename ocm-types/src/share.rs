@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::common::ShareType;
+use crate::common::{OcmAddress, ShareType};
 
 #[derive(Debug, PartialEq, Eq, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,7 +13,7 @@ pub struct NewShare {
     /// Please note that the consumer service endpoint is known in advance
     /// as well, so this is no part of the request body.
     /// example: 51dc30ddc473d43a6011e9ebba6ca770@geant.org
-    pub share_with: String,
+    pub share_with: OcmAddress,
     /// Name of the resource (file or folder).
     /// example: resource.txt
     pub name: String,
@@ -36,7 +36,7 @@ pub struct NewShare {
     /// is not part of the request body.
     ///
     /// example: 527bd5b5d689e2c32ae974c6229ff785@apiwise.nl
-    pub sender: String,
+    pub sender: OcmAddress,
     /// Display name of the owner of the resource
     /// example: Dimitri
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -71,12 +71,8 @@ pub struct SendingServer(String);
 
 impl NewShare {
     /// Get the Sending Server from the sender of the share.
-    pub fn sending_server(&self) -> Option<SendingServer> {
-        self.sender
-            .split("@")
-            .last()
-            .and_then(|host| host.split(&[':', '/'][..]).next())
-            .map(|fqdn: &str| fqdn.into())
+    pub fn sending_server(&self) ->SendingServer {
+        SendingServer(self.sender.get_server_url().into())
     }
 }
 

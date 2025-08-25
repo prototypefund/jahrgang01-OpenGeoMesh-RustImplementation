@@ -1,8 +1,9 @@
 use std::{env, process::exit};
 
+use http::Uri;
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::notification::NewNotification;
-use opencloudmesh::notifications::send_notification;
+use opencloudmesh::{discovery::discover, notifications::send_notification};
 use serde_json::json;
 
 #[tokio::main]
@@ -10,7 +11,9 @@ async fn main() {
     let args: Vec<String> = env::args().collect();
 
     let target = if let Some(target) = args.get(1) {
-        target.try_into().expect("Invalid target!")
+        discover(&ReqwestClient, &Uri::try_from(target).expect("Invalid target!"), true)
+            .await
+            .expect("Discovery failed!")
     } else {
         eprintln!("No recipient provided!");
         exit(1);

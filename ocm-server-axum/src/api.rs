@@ -4,7 +4,10 @@ use axum::{Extension, Json, Router, extract::State, response::IntoResponse, rout
 use htpasswd_verify::Htpasswd;
 use http::Uri;
 use ocm_drivers::resources::{Resource, ResourceRepo};
-use ocm_types::share::{NewShare, WebDavPermissions};
+use ocm_types::{
+    common::OcmAddress,
+    share::{NewShare, WebDavPermissions},
+};
 use opencloudmesh::{
     discovery::discover,
     drivers::{shares::ShareRepo, users::User},
@@ -23,6 +26,7 @@ where
     sent_shares: S,
     received_shares: S,
     resource_repo: R,
+    allow_http_fallback: bool
 }
 
 pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
@@ -30,11 +34,13 @@ pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
     sent_shares: S,
     received_shares: S,
     resource_repo: R,
+    allow_http_fallback: bool
 ) -> Router {
     let state = AppState {
         sent_shares,
         received_shares,
         resource_repo,
+        allow_http_fallback
     };
 
     let htpasswd_verify = Arc::new(Htpasswd::new_owned(htpasswd_data));
@@ -55,7 +61,11 @@ async fn list_received_shares<S: ShareRepo, R: ResourceRepo>(
 ) -> impl IntoResponse {
     match state
         .received_shares
-        .get_by_recipient(&format!("{}@localhost:3000", user.id))
+        .get_by_recipient(
+            &format!("{}@localhost:3000", user.id)
+                .try_into()
+                .expect("Invalid OCM Address"),
+        )
         .await
     {
         Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),
@@ -69,7 +79,11 @@ async fn list_sent_shares<S: ShareRepo, R: ResourceRepo>(
 ) -> impl IntoResponse {
     match state
         .sent_shares
-        .get_by_sender(&format!("{}@localhost:3000", user.id))
+        .get_by_sender(
+            &format!("{}@localhost:3000", user.id)
+                .try_into()
+                .expect("Invalid OCM Address"),
+        )
         .await
     {
         Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),
@@ -80,7 +94,7 @@ async fn list_sent_shares<S: ShareRepo, R: ResourceRepo>(
 #[derive(Debug, Clone, Deserialize)]
 struct SendShareRequest {
     /// recipient of the new share
-    share_with: String,
+    share_with: OcmAddress,
     /// URI of the resource that shall be shared
     resource: String,
 }
@@ -97,21 +111,16 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
         .expect("Invalid resource!");
 
     let receiving_server =
-        Uri::try_from(send_share_request.share_with.clone()).expect("Invalid share_with!");
+        Uri::try_from(send_share_request.share_with.get_server_url()).expect("Invalid share_with!");
 
     let new_share = NewShare {
-        share_with: send_share_request
-            .share_with
-            // FIXME this needs to be solved via OCM Address Type
-            .strip_prefix("http://")
-            .map(|s| s.to_string())
-            .unwrap_or(send_share_request.share_with),
+        share_with: send_share_request.share_with,
         name: resource.name().to_string(),
         description: None,
         provider_id: "test".to_string(),
         // FIXME owner should be provided by resource
         owner: format!("{}@localhost:3000", &user.id),
-        sender: format!("{}@localhost:3000", &user.id),
+        sender: format!("{}@localhost:3000", &user.id).try_into().expect("Invalid OCM Address"),
         owner_display_name: Some(user.name.clone()),
         sender_display_name: Some(user.name.clone()),
         share_type: ocm_types::common::ShareType::User,
@@ -125,7 +134,7 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
         },
     };
 
-    let receiving_server = discover(&ReqwestClient, &receiving_server)
+    let receiving_server = discover(&ReqwestClient, &receiving_server, state.allow_http_fallback)
         .await
         .map_err(|e| format!("{e:?}"))?;
     let share_response = opencloudmesh::share::send_share(

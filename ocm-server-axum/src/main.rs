@@ -74,6 +74,8 @@ async fn main() {
         .layer(allowed_hosts_layer);
     // TODO this should be set in config and default to https
     let scheme = "http";
+    // if http may be used in discovery. Should only be allowed for testing!
+    let allow_http_fallback = true;
     // TODO this should be taken from some config
     let require_signature = true;
 
@@ -116,6 +118,7 @@ async fn main() {
             sent_shares,
             received_shares,
             resource_repo,
+            allow_http_fallback,    
         ),
     );
 
