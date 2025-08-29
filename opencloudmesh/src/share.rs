@@ -16,7 +16,6 @@ use serde::Serialize;
 
 use crate::{
     common::HttpClient,
-    discovery::DiscoveryError,
     drivers::{
         shares::{ShareRepo, ShareRepoError},
         users::{UserRepo, UserRepoError},
@@ -289,7 +288,6 @@ pub async fn send_share<S: ShareRepo>(
 
 #[derive(Debug)]
 pub enum ShareError {
-    DiscoveryFailed(DiscoveryError),
     InvalidOcmEndpoint(InvalidUri),
     RecievingServerNotEnabled,
     VersionCompatiblity(String),
@@ -299,9 +297,68 @@ pub enum ShareError {
     InvalidSender(),
 }
 
-impl From<DiscoveryError> for ShareError {
-    fn from(value: DiscoveryError) -> Self {
-        Self::DiscoveryFailed(value)
+impl ShareError {
+    pub fn status_code(&self) -> http::StatusCode {
+        match self {
+            ShareError::RecievingServerNotEnabled => http::StatusCode::BAD_GATEWAY,
+            ShareError::VersionCompatiblity(_) => http::StatusCode::BAD_GATEWAY,
+            ShareError::RequestError(_) => http::StatusCode::BAD_GATEWAY,
+            ShareError::StoringShareFailed(_) => http::StatusCode::INTERNAL_SERVER_ERROR,
+            ShareError::InvalidShareWith(_) => http::StatusCode::NOT_ACCEPTABLE,
+            ShareError::InvalidSender() => http::StatusCode::NOT_ACCEPTABLE,
+            ShareError::InvalidOcmEndpoint(_) => http::StatusCode::NOT_ACCEPTABLE,
+        }
+    }
+}
+
+impl From<ShareError> for ocm_types::error::Error {
+    fn from(value: ShareError) -> Self {
+        match value {
+            ShareError::RecievingServerNotEnabled => Error {
+                message: "DISABLED_OCM_SERVER".to_string(),
+                validation_errors: vec![],
+            },
+            ShareError::VersionCompatiblity(v) => Error {
+                message: "UNSUPPORTED_OCM_VERSION".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: Some("UNSUPPORTED_OCM_VERSION".to_string()),
+                    message: Some(v),
+                }],
+            },
+            ShareError::RequestError(e) => Error {
+                message: "REQUEST_ERROR".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: Some("OCM Server rejected request".to_string()),
+                    message: Some(e.to_string()),
+                }],
+            },
+            ShareError::StoringShareFailed(_share_repo_error) => Error {
+                message: "STORAGE_ERROR".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: Some("Failed to store sent share".to_string()),
+                    // TODO include share_repo_error
+                    message: None,
+                }],
+            },
+            ShareError::InvalidSender() => Error {
+                message: "INVALID_SENDER".to_string(),
+                validation_errors: vec![],
+            },
+            ShareError::InvalidShareWith(e) => Error {
+                message: "INVALID_RECIPIENT".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: None,
+                    message: Some(e.to_string()),
+                }],
+            },
+            ShareError::InvalidOcmEndpoint(e) => Error {
+                message: "INVALID_OCM_ENDPOINT".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: Some("INVALID_OCM_ENDPOINT".to_string()),
+                    message: Some(e.to_string()),
+                }],
+            },
+        }
     }
 }
 

@@ -1,21 +1,32 @@
 use std::sync::Arc;
 
-use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
+use axum::{
+    extract::{Path, State}, response::{IntoResponse, Response}, routing::{delete, get}, Extension, Json, Router
+};
 use htpasswd_verify::Htpasswd;
-use http::Uri;
+use http::{HeaderValue, StatusCode, Uri};
 use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_types::{
     common::OcmAddress,
+    notification::NewNotification,
     share::{NewShare, WebDavPermissions},
 };
 use opencloudmesh::{
     discovery::discover,
-    drivers::{shares::ShareRepo, users::User},
+    drivers::{
+        shares::{ShareRepo, ShareRepoError},
+        users::User,
+    },
+    notifications::send_notification,
 };
 use serde::Deserialize;
 use serde_json::json;
+use tower_allowed_hosts::Host;
+use uuid::Uuid;
 
 use crate::{auth, http_client::ReqwestClient};
+
+const OUTBOX_ROUTE: &str = "/sent-shares";
 
 #[derive(Debug, Clone)]
 struct AppState<S, R>
@@ -26,7 +37,8 @@ where
     sent_shares: S,
     received_shares: S,
     resource_repo: R,
-    allow_http_fallback: bool
+    allow_http_fallback: bool,
+    scheme: String,
 }
 
 pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
@@ -34,20 +46,26 @@ pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
     sent_shares: S,
     received_shares: S,
     resource_repo: R,
-    allow_http_fallback: bool
+    allow_http_fallback: bool,
+    scheme: &str,
 ) -> Router {
     let state = AppState {
         sent_shares,
         received_shares,
         resource_repo,
-        allow_http_fallback
+        allow_http_fallback,
+        scheme: scheme.to_string(),
     };
 
     let htpasswd_verify = Arc::new(Htpasswd::new_owned(htpasswd_data));
 
     Router::new()
         .route("/received-shares", get(list_received_shares))
-        .route("/sent-shares", get(list_sent_shares).post(send_share))
+        .route(OUTBOX_ROUTE, get(list_sent_shares).post(send_share))
+        .route(
+            &format!("{OUTBOX_ROUTE}/{{provider_id}}"),
+            delete(delete_sent_share),
+        )
         .with_state(state)
         .layer(axum::middleware::from_fn_with_state(
             htpasswd_verify,
@@ -57,12 +75,13 @@ pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
 
 async fn list_received_shares<S: ShareRepo, R: ResourceRepo>(
     State(state): State<AppState<S, R>>,
+    Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
 ) -> impl IntoResponse {
     match state
         .received_shares
         .get_by_recipient(
-            &format!("{}@localhost:3000", user.id)
+            &format!("{}@{}", user.id, ocm_server_address)
                 .try_into()
                 .expect("Invalid OCM Address"),
         )
@@ -75,12 +94,13 @@ async fn list_received_shares<S: ShareRepo, R: ResourceRepo>(
 
 async fn list_sent_shares<S: ShareRepo, R: ResourceRepo>(
     State(state): State<AppState<S, R>>,
+    Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
 ) -> impl IntoResponse {
     match state
         .sent_shares
         .get_by_sender(
-            &format!("{}@localhost:3000", user.id)
+            &format!("{}@{}", user.id, ocm_server_address)
                 .try_into()
                 .expect("Invalid OCM Address"),
         )
@@ -101,9 +121,10 @@ struct SendShareRequest {
 
 async fn send_share<S: ShareRepo, R: ResourceRepo>(
     State(state): State<AppState<S, R>>,
+    Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
     Json(send_share_request): Json<SendShareRequest>,
-) -> Result<String, String> {
+) -> Result<Response, impl IntoResponse> {
     // FIXME proper return types (201, Location, Body Share)
     let resource = state
         .resource_repo
@@ -113,14 +134,17 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
     let receiving_server =
         Uri::try_from(send_share_request.share_with.get_server_url()).expect("Invalid share_with!");
 
+    let provider_id = Uuid::new_v4().to_string();
     let new_share = NewShare {
         share_with: send_share_request.share_with,
         name: resource.name().to_string(),
         description: None,
-        provider_id: "test".to_string(),
+        provider_id: provider_id.clone(),
         // FIXME owner should be provided by resource
-        owner: format!("{}@localhost:3000", &user.id),
-        sender: format!("{}@localhost:3000", &user.id).try_into().expect("Invalid OCM Address"),
+        owner: format!("{}@{}", &user.id, ocm_server_address),
+        sender: format!("{}@{}", &user.id, ocm_server_address)
+            .try_into()
+            .expect("Invalid OCM Address"),
         owner_display_name: Some(user.name.clone()),
         sender_display_name: Some(user.name.clone()),
         share_type: ocm_types::common::ShareType::User,
@@ -136,16 +160,73 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
 
     let receiving_server = discover(&ReqwestClient, &receiving_server, state.allow_http_fallback)
         .await
-        .map_err(|e| format!("{e:?}"))?;
+        .map_err(|e| (e.status_code(), Json(e.into())))?;
     let share_response = opencloudmesh::share::send_share(
         &ReqwestClient,
         &state.sent_shares,
         &receiving_server,
         new_share,
     )
-    .await;
-    println!("{share_response:#?}");
-    Ok(format!("{share_response:#?}"))
+    .await
+    .map_err(|e| (e.status_code(), Json(e.into())))?;
+    let response: (StatusCode, [(http::HeaderName, HeaderValue); 1], String) = (
+        StatusCode::CREATED,
+        [(
+            http::header::LOCATION,
+            // FIXME shouldn't be necessary to hardcode "/sharing"
+            HeaderValue::try_from(format!(
+                "{}://{ocm_server_address}/sharing{OUTBOX_ROUTE}/{provider_id}",
+                state.scheme
+            ))
+            .unwrap(),
+        )],
+        format!("{share_response:#?}"),
+    );
+    Ok::<Response, (http::StatusCode, Json<ocm_types::error::Error>)>(response.into_response())
+}
+
+async fn delete_sent_share<S: ShareRepo, R: ResourceRepo>(
+    State(state): State<AppState<S, R>>,
+    Extension(Host(ocm_server_address)): Extension<Host>,
+    Extension(user): Extension<User>,
+    Path(provider_id): Path<String>,
+) -> Result<impl IntoResponse, impl IntoResponse> {
+    let share = state
+        .sent_shares
+        .get(ocm_server_address.clone().into(), &provider_id)
+        .await
+        .map_err(|e| (e.status_code(), Json(e)))?;
+
+    if user.id == share.sender.get_identifier() {
+        let receiving_server_address =
+            Uri::try_from(share.share_with.get_server_url()).expect("Invalid share_with!");
+        if let Ok(discovery) = discover(
+            &ReqwestClient,
+            &receiving_server_address,
+            state.allow_http_fallback,
+        )
+        .await
+        {
+            let notification = NewNotification {
+                notification_type: "SHARE_UNSHARED".to_string(),
+                resource_type: share.resource_type,
+                provider_id: share.provider_id,
+                // TODO include values necessary for Nextcloud compatibility
+                notification: None,
+            };
+            // the notification is optional, therefore failures can be ignored
+            let _ = send_notification(&ReqwestClient, &discovery, notification).await;
+        }
+        state
+            .sent_shares
+            .remove(ocm_server_address.into(), &provider_id)
+            .await
+            .map_err(|e| (e.status_code(), Json(e)))?;
+        // TODO send SHARE_UNSHARE notification
+        Ok(())
+    } else {
+        Err((http::StatusCode::NOT_FOUND, Json(ShareRepoError::NotFound)))
+    }
 }
 
 fn dummy_resource_to_webdav(resource: impl Resource) -> ocm_types::share::WebDavProperties {

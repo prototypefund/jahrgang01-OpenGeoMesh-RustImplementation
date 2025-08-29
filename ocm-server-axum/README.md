@@ -18,3 +18,43 @@ authentication for user API.
 Supports all Hashes supported by 
 [htpasswd-verify](https://crates.io/crates/htpasswd-verify) and can authenticate access
 to the user API via Basic Auth.
+
+## Usage
+
+```bash
+# Create users in htpasswd file
+htpasswd -B htpasswd test
+
+# Start the OCM Server
+cargo run --bin ocm-server-axum --features tracing,htpasswd-users
+```
+
+
+```bash
+# Send a share
+curl -X POST http://localhost:3000/sharing/sent-shares -u test -d '{"share_with":"matthias@localhost:3000", "resource": "Cargo.toml"}' -H "Content-Type: application/json"
+
+# List sent shares
+curl http://localhost:3000/sharing/sent-shares -u test
+#Enter host password for user 'test':
+#{"shares":[{"code":"asdf","name":"Cargo.toml","owner":"test@localhost:3000","ownerDisplayName":"test","protocol":{"name":"multi","webdav":{"permissions":["read"],"sharedSecret":"password","uri":"https://fqdn/some-webdav/workspace/prototype-fund/repos/OpenCloudMesh-rs/Cargo.toml"}},"providerId":"9485bbe7-724b-41e8-a4e2-c622e5a36376","resourceType":"file","sender":"test@localhost:3000","senderDisplayName":"test","shareType":"user","shareWith":"matthias@localhost:3000"}]}
+
+# List received shares
+curl http://localhost:3000/sharing/received-shares -u matthias
+# Enter host password for user 'matthias':
+# {"shares":[{"code":"asdf","name":"Cargo.toml","owner":"test@localhost:3000","ownerDisplayName":"test","protocol":{"name":"multi","webdav":{"permissions":["read"],"sharedSecret":"password","uri":"https://fqdn/some-webdav/workspace/prototype-fund/repos/OpenCloudMesh-rs/Cargo.toml"}},"providerId":"9485bbe7-724b-41e8-a4e2-c622e5a36376","resourceType":"file","sender":"test@localhost:3000","senderDisplayName":"test","shareType":"user","shareWith":"matthias@localhost:3000"}]}
+
+# Delete sent share
+curl -X DELETE -u test http://localhost:3000/sharing/sent-shares/9485bbe7-724b-41e8-a4e2-c622e5a36376
+
+# List sent shares
+curl http://localhost:3000/sharing/sent-shares -u test
+Enter host password for user 'test':
+{"shares":[]}
+
+# List received shares
+curl http://localhost:3000/sharing/received-shares -u matthias 
+Enter host password for user 'matthias':
+{"shares":[]}
+
+```

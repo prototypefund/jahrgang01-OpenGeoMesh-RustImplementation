@@ -30,6 +30,7 @@ pub async fn handler<S: ShareRepo>(
     Extension(sending_server): Extension<SendingServer>,
     Json(new_notification): Json<NewNotification>,
 ) -> Result<(StatusCode, ()), (StatusCode, Json<Error>)> {
+    dbg!(&new_notification);
     receive_notification(&state.sent_shares, &state.received_shares, sending_server, new_notification)
         .await
         .map_err(|(code, err)| (code, Json(err)))

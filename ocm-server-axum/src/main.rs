@@ -4,9 +4,9 @@ use http::StatusCode;
 use ocm_drivers::resources::fs::Fs;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
-use std::{env::home_dir, io::read_to_string};
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
+use std::{env::home_dir, io::read_to_string};
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
@@ -106,8 +106,7 @@ async fn main() {
                     "extendedSupport":false
                 }))
             }),
-        )
-        .layer(layer);
+        );
 
     #[cfg(feature = "htpasswd-users")]
     let app = app.nest(
@@ -118,9 +117,12 @@ async fn main() {
             sent_shares,
             received_shares,
             resource_repo,
-            allow_http_fallback,    
+            allow_http_fallback,
+            scheme,
         ),
     );
+
+    let app = app.layer(layer);
 
     #[cfg(feature = "tracing")]
     let app = app.layer(tower_http::trace::TraceLayer::new_for_http());
