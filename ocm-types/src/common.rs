@@ -19,20 +19,20 @@ pub enum ShareType {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct OcmAddress {
-    identifier: String,
-    server_address: String,
+    address: String,
+    separator_index: usize
 }
 
 impl OcmAddress {
     /// Returns the OCM Server specific identifier of a Sending or Receiving Party
     pub fn get_identifier(&self) -> &str {
-        &self.identifier
+        self.address.split_at(self.separator_index).0
     }
 
     /// Returns the address of the OCM Server where the Party identified by the OCM
     /// Address is located. This can be used to Discover the OCM Server of the Party.
     pub fn get_server_url(&self) -> &str {
-        &self.server_address
+        self.address.split_at(self.separator_index+1).1
     }
 }
 
@@ -40,17 +40,7 @@ impl TryFrom<&str> for OcmAddress {
     type Error = &'static str;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        let (user, host) = value
-            .rsplit_once('@')
-            .ok_or("Missing '@' separator in OCM Address")?;
-
-        if host.contains('/') {
-            Err("OCM Address may not contain a path or scheme")?
-        };
-        Ok(Self {
-            identifier: user.to_owned(),
-            server_address: host.to_owned(),
-        })
+        value.to_string().try_into()
     }
 }
 
@@ -58,22 +48,30 @@ impl TryFrom<String> for OcmAddress {
     type Error = &'static str;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        value.as_str().try_into()
+        let separator_index = value.rfind('@')
+            .ok_or("Missing '@' separator in OCM Address")?;
+        let host = value.split_at(separator_index+1).1;
+
+        if host.contains('/') {
+            Err("OCM Address may not contain a path or scheme")?
+        };
+        Ok(Self {
+            address: value,
+            separator_index
+        })
     }
 }
 
 impl Display for OcmAddress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.identifier)?;
-        f.write_str("@")?;
-        f.write_str(&self.server_address)?;
+        f.write_str(&self.address)?;
         Ok(())
     }
 }
 
 impl From<OcmAddress> for String {
     fn from(val: OcmAddress) -> Self {
-        val.to_string()
+        val.address
     }
 }
 
@@ -93,8 +91,8 @@ mod test {
         let address = OcmAddress::try_from("asdf@user@example.org").expect("asdf@user@example.org should be accepted");
         assert_eq!(("asdf@user", "example.org"), (address.get_identifier(), address.get_server_url()));
         
-        let address = OcmAddress::try_from("asdf@user@example.org:8080").expect("asdf@user@example.org:8080 should be accepted");
-        assert_eq!(("asdf@user", "example.org:8080"), (address.get_identifier(), address.get_server_url()));
+        let address = OcmAddress::try_from("🤡asdf@user@example.org:8080").expect("🤡asdf@user@example.org:8080 should be accepted");
+        assert_eq!(("🤡asdf@user", "example.org:8080"), (address.get_identifier(), address.get_server_url()));
         
         let address = OcmAddress::try_from("asdf@user@127.0.0.1").expect("asdf@user@127.0.0.1 should be accepted");
         assert_eq!(("asdf@user", "127.0.0.1"), (address.get_identifier(), address.get_server_url()));
