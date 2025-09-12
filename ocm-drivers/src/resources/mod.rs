@@ -1,3 +1,5 @@
+pub mod webdav;
+
 pub trait ResourceRepo: Clone + Send + Sync {
     type Item: Resource + Send;
 
@@ -75,9 +77,9 @@ pub mod fs {
         fn try_from((value, base_path): (PathBuf, &PathBuf)) -> Result<Self, Self::Error> {
             if value.starts_with(base_path) && value.exists() && !value.is_symlink() {
                 if value.is_file() {
-                    Ok(Self::File(value.strip_prefix(base_path).unwrap().to_path_buf()))
+                    Ok(Self::File(value.to_path_buf()))
                 } else if value.is_dir() {
-                    Ok(Self::Dir(value.strip_prefix(base_path).unwrap().to_path_buf()))
+                    Ok(Self::Dir(value.to_path_buf()))
                 } else {
                     Err(ResourceError::NotFound)
                 }

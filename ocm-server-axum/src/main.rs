@@ -1,7 +1,7 @@
 use axum::{Json, Router, error_handling::HandleErrorLayer, routing::get};
 use http::StatusCode;
 
-use ocm_drivers::resources::fs::Fs;
+use ocm_drivers::resources::{fs::Fs, webdav::{Protocol, Webdav}};
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
 #[cfg(feature = "htpasswd-users")]
@@ -55,6 +55,9 @@ async fn main() {
     };
 
     let resource_repo = Fs::new(home_dir().unwrap());
+
+    #[cfg(feature = "webdav")]
+    let webdav_protocol = Webdav::new("/dav".parse().unwrap());
 
     let sent_shares = InMemoryShareRepo::default();
     let received_shares = InMemoryShareRepo::default();
@@ -117,10 +120,14 @@ async fn main() {
             sent_shares,
             received_shares,
             resource_repo,
+            webdav_protocol.clone(),
             allow_http_fallback,
             scheme,
         ),
     );
+
+    #[cfg(feature = "webdav")]
+    let app = app.nest_service("/dav/", webdav_protocol);
 
     let app = app.layer(layer);
 

@@ -71,6 +71,24 @@ impl From<ShareRepoError> for Error {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ProviderId(String);
 
+impl From<ProviderId> for String{
+    fn from(value: ProviderId) -> Self {
+        value.0
+    }
+}
+
+impl From<String> for ProviderId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl AsRef<str> for ProviderId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryShareRepo {
     map: Arc<Mutex<HashMap<(SendingServer, ProviderId), NewShare>>>,

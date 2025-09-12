@@ -1,16 +1,19 @@
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State}, response::{IntoResponse, Response}, routing::{delete, get}, Extension, Json, Router
+    Extension, Json, Router,
+    extract::{Path, State},
+    response::{IntoResponse, Response},
+    routing::{delete, get},
 };
 use htpasswd_verify::Htpasswd;
 use http::{HeaderValue, StatusCode, Uri};
-use ocm_drivers::resources::{Resource, ResourceRepo};
-use ocm_types::{
-    common::OcmAddress,
-    notification::NewNotification,
-    share::{NewShare, WebDavPermissions},
+use ocm_drivers::resources::{
+    Resource, ResourceRepo,
+    fs::{Fs, FsResource},
+    webdav::{Protocol, Webdav},
 };
+use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
 use opencloudmesh::{
     discovery::discover,
     drivers::{
@@ -29,23 +32,26 @@ use crate::{auth, http_client::ReqwestClient};
 const OUTBOX_ROUTE: &str = "/sent-shares";
 
 #[derive(Debug, Clone)]
-struct AppState<S, R>
+struct AppState<S, R, P>
 where
     S: ShareRepo,
     R: ResourceRepo,
+    P: Protocol<FsResource>,
 {
     sent_shares: S,
     received_shares: S,
     resource_repo: R,
+    protocol: P,
     allow_http_fallback: bool,
     scheme: String,
 }
 
-pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
+pub fn user_api<S: ShareRepo + 'static>(
     htpasswd_data: &str,
     sent_shares: S,
     received_shares: S,
-    resource_repo: R,
+    resource_repo: Fs,
+    protocol: Webdav<FsResource>,
     allow_http_fallback: bool,
     scheme: &str,
 ) -> Router {
@@ -53,6 +59,7 @@ pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
         sent_shares,
         received_shares,
         resource_repo,
+        protocol,
         allow_http_fallback,
         scheme: scheme.to_string(),
     };
@@ -73,8 +80,8 @@ pub fn user_api<S: ShareRepo + 'static, R: ResourceRepo + 'static>(
         ))
 }
 
-async fn list_received_shares<S: ShareRepo, R: ResourceRepo>(
-    State(state): State<AppState<S, R>>,
+async fn list_received_shares<S: ShareRepo, R: ResourceRepo, P: Protocol<FsResource>>(
+    State(state): State<AppState<S, R, P>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
 ) -> impl IntoResponse {
@@ -92,8 +99,8 @@ async fn list_received_shares<S: ShareRepo, R: ResourceRepo>(
     }
 }
 
-async fn list_sent_shares<S: ShareRepo, R: ResourceRepo>(
-    State(state): State<AppState<S, R>>,
+async fn list_sent_shares<S: ShareRepo, R: ResourceRepo, P: Protocol<FsResource>>(
+    State(state): State<AppState<S, R, P>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
 ) -> impl IntoResponse {
@@ -119,8 +126,8 @@ struct SendShareRequest {
     resource: String,
 }
 
-async fn send_share<S: ShareRepo, R: ResourceRepo>(
-    State(state): State<AppState<S, R>>,
+async fn send_share<S: ShareRepo>(
+    State(mut state): State<AppState<S, Fs, Webdav<FsResource>>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
     Json(send_share_request): Json<SendShareRequest>,
@@ -134,12 +141,26 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
     let receiving_server =
         Uri::try_from(send_share_request.share_with.get_server_url()).expect("Invalid share_with!");
 
-    let provider_id = Uuid::new_v4().to_string();
+    let provider_id = Uuid::new_v4().to_string().into();
+
+    let share_protocol = state
+        .protocol
+        .share_resource(&resource, &provider_id)
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ocm_types::error::Error {
+                    message: format!("Failed to create share service: {e}"),
+                    validation_errors: vec![],
+                }),
+            )
+        })?;
+
     let new_share = NewShare {
         share_with: send_share_request.share_with,
         name: resource.name().to_string(),
         description: None,
-        provider_id: provider_id.clone(),
+        provider_id: provider_id.clone().into(),
         // FIXME owner should be provided by resource
         owner: format!("{}@{}", &user.id, ocm_server_address),
         sender: format!("{}@{}", &user.id, ocm_server_address)
@@ -150,12 +171,8 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
         share_type: ocm_types::common::ShareType::User,
         resource_type: resource.resource_type().to_string(),
         expiration: None,
-        code: Some("asdf".to_string()),
-        protocol: ocm_types::share::Protocol {
-            name: "multi".to_string(),
-            webdav: Some(dummy_resource_to_webdav(resource)),
-            ..Default::default()
-        },
+        code: None,
+        protocol: share_protocol,
     };
 
     let receiving_server = discover(&ReqwestClient, &receiving_server, state.allow_http_fallback)
@@ -175,8 +192,9 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
             http::header::LOCATION,
             // FIXME shouldn't be necessary to hardcode "/sharing"
             HeaderValue::try_from(format!(
-                "{}://{ocm_server_address}/sharing{OUTBOX_ROUTE}/{provider_id}",
-                state.scheme
+                "{}://{ocm_server_address}/sharing{OUTBOX_ROUTE}/{}",
+                state.scheme,
+                String::from(provider_id)
             ))
             .unwrap(),
         )],
@@ -185,8 +203,8 @@ async fn send_share<S: ShareRepo, R: ResourceRepo>(
     Ok::<Response, (http::StatusCode, Json<ocm_types::error::Error>)>(response.into_response())
 }
 
-async fn delete_sent_share<S: ShareRepo, R: ResourceRepo>(
-    State(state): State<AppState<S, R>>,
+async fn delete_sent_share<S: ShareRepo, R: ResourceRepo, P: Protocol<FsResource>>(
+    State(state): State<AppState<S, R, P>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
     Path(provider_id): Path<String>,
@@ -226,14 +244,5 @@ async fn delete_sent_share<S: ShareRepo, R: ResourceRepo>(
         Ok(())
     } else {
         Err((http::StatusCode::NOT_FOUND, Json(ShareRepoError::NotFound)))
-    }
-}
-
-fn dummy_resource_to_webdav(resource: impl Resource) -> ocm_types::share::WebDavProperties {
-    ocm_types::share::WebDavProperties {
-        uri: format!("https://fqdn/some-webdav/{}", resource.uri()),
-        shared_secret: Some("password".to_string()),
-        permissions: vec![WebDavPermissions::Read],
-        requirements: vec![],
     }
 }
