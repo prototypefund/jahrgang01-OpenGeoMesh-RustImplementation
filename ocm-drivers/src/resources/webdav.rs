@@ -7,7 +7,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use dav_server::{DavHandler, fakels::FakeLs, localfs::LocalFs};
+use dav_server::{fakels::FakeLs, localfs::LocalFs, DavHandler, DavMethodSet};
 use http::{Request, Response, Uri};
 use http_body_util::BodyExt;
 use ocm_types::share::{WebDavPermissions, WebDavProperties};
@@ -57,6 +57,8 @@ impl Protocol<FsResource> for Webdav<FsResource> {
             .filesystem(fs)
             .locksystem(FakeLs::new())
             .autoindex(true)
+            // Read-Only
+            .methods(DavMethodSet::WEBDAV_RO)
             .build_handler();
 
         // FIXME handle collisions
