@@ -13,16 +13,16 @@ services:
 
   nextcloud:
     image: nextcloud
-    # environment:
-    #   SQLITE_DATABASE: default.sqlite
-    #   NEXTCLOUD_ADMIN_USER: admin
-    #   NEXTCLOUD_ADMIN_PASSWORD: admin
+    environment:
+      SQLITE_DATABASE: default.sqlite
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
     ports:
       - "8080:80"
     volumes:
-      - ./config/:/var/www/html/config/
-      - certs:/etc/ssl/certs
-      - certs2:/usr/local/share/ca-certificates/
+    #   - ./config/:/var/www/html/config/
+      - certs:/etc/ssl/certs:U
+      - certs2:/usr/local/share/ca-certificates/:U
       - ./nextcloud-hooks/:/docker-entrypoint-hooks.d/before-starting
 
 volumes: 
