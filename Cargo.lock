@@ -1248,6 +1248,7 @@ name = "ocm-drivers"
 version = "0.1.0"
 dependencies = [
  "axum-core",
+ "base64 0.22.1",
  "dav-server",
  "http",
  "http-body",

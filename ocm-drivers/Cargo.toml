@@ -8,6 +8,7 @@ default = ["htpasswd-users", "webdav"]
 unix-users = ["dep:uzers"]
 htpasswd-users = []
 webdav = ["dep:dav-server", "dep:tower-http", "dep:tower", "dep:http-body", "dep:http-body-util", "dep:axum-core"]
+nextcloud-hacks = ["dep:base64"]
 
 [dependencies]
 ocm-types = { version = "0.1.2", path = "../ocm-types" }
@@ -21,3 +22,4 @@ http-body-util = {version = "0.1.3", optional = true}
 axum-core = {version = "0.5.2", optional = true }
 tower = { version = "0.5.2", optional = true }
 tower-http = { version = "0.6.1", optional = true}
+base64 = {version = "0.22", optional = true }
