@@ -218,7 +218,7 @@ pub async fn send_share<S: ShareRepo>(
     // * at which URL
     // * the public key the Receiving Server will use for HTTP Signatures (if any)
     let receiving_server_endpoint: Uri = receiving_server
-        .endpoint
+        .end_point
         .as_str()
         .try_into()
         .map_err(ShareError::InvalidOcmEndpoint)?;
@@ -376,7 +376,7 @@ fn try_convert_to_legacy_share(
     if recieving_server
         .capabilities
         .as_ref()
-        .is_some_and(|c| !c.contains(&Capability::ProtocolObject))
+        .is_none_or(|c| !c.contains(&Capability::ProtocolObject))
         && &new_share.protocol.name == "multi"
     {
         if new_share.protocol.webapp.is_some()
@@ -457,8 +457,9 @@ mod tests {
         let discovery = Discovery {
             enabled: true,
             api_version: "1.2.0".to_string(),
-            endpoint: "https://test-receiver.example.org".to_string(),
+            end_point: "https://test-receiver.example.org".to_string(),
             provider: Some("Test Receiver".to_string()),
+            capabilities: Some(vec![Capability::ProtocolObject]),
             ..Default::default()
         };
         let http_client = TestClient::new();
@@ -470,8 +471,9 @@ mod tests {
         let discovery = Discovery {
             enabled: true,
             api_version: "1.2.0".to_string(),
-            endpoint: "test-receiver.example.org".to_string(),
+            end_point: "test-receiver.example.org".to_string(),
             provider: Some("Test Receiver".to_string()),
+            capabilities: Some(vec![Capability::ProtocolObject]),
             ..Default::default()
         };
         let http_client = TestClient::new();

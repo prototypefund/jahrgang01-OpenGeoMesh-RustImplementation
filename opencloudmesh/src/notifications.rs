@@ -45,7 +45,7 @@ pub async fn send_notification(
     notification: NewNotification,
 ) -> Result<String, NotificationError> {
     let receiving_server_endpoint: Uri = ocm_server
-        .endpoint
+        .end_point
         .as_str()
         .try_into()
         .map_err(NotificationError::InvalidOcmEndpoint)?;
@@ -84,6 +84,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
             Ok(())
         }
         "SHARE_DECLINED" => sent_shares
+            // FIXME logic error, sending server of notification is not sending server of share...
             .remove(sending_server, &notification.provider_id)
             .await
             .map(|_| ())
@@ -150,11 +151,11 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
 
             Ok(())
         }
-        _ => Err((
+        t => Err((
             StatusCode::NOT_ACCEPTABLE,
             Error {
-                message: "Unkown notification type".to_string(),
-                validation_errors: vec![],
+                message: "Unknown notification type".to_string(),
+                validation_errors: vec![ValidationError{ name: None, message: Some(t.to_string()) }],
             },
         )),
     }
@@ -193,7 +194,7 @@ mod tests {
                     Ok(serde_json::to_string(&Discovery {
                         enabled: true,
                         api_version: "1.2.0".to_string(),
-                        endpoint: "https://test-receiver.example.org".to_string(),
+                        end_point: "https://test-receiver.example.org".to_string(),
                         provider: Some("Test Receiver".to_string()),
                         ..Default::default()
                     })
@@ -203,7 +204,7 @@ mod tests {
                     Ok(serde_json::to_string(&Discovery {
                         enabled: true,
                         api_version: "1.2.0".to_string(),
-                        endpoint: "https://test-provider.example.org".to_string(),
+                        end_point: "https://test-provider.example.org".to_string(),
                         provider: Some("Test Provider".to_string()),
                         ..Default::default()
                     })
