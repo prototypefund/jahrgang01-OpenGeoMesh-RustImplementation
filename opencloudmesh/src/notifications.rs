@@ -272,7 +272,7 @@ mod tests {
             name: "Test Share".to_string(),
             description: None,
             provider_id: "test-share".to_string(),
-            owner: "owner@test-provider.example.org".to_string(),
+            owner: "owner@test-provider.example.org".try_into().unwrap(),
             sender: "owner@test-provider.example.org".try_into().unwrap(),
             owner_display_name: None,
             sender_display_name: None,

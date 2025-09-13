@@ -29,7 +29,7 @@ pub struct NewShare {
     /// Provider specific identifier of the user who owns the resource.
     ///
     /// example: 6358b71804dfa8ab069cf05ed1b0ed2a@apiwise.nl
-    pub owner: String,
+    pub owner: OcmAddress,
     /// Provider specific identifier of the user that wants to share the
     /// resource. Please note that the requesting provider is being
     /// identified on a higher level, so the former `remote` property
@@ -72,7 +72,7 @@ pub struct SendingServer(String);
 impl NewShare {
     /// Get the Sending Server from the sender of the share.
     pub fn sending_server(&self) ->SendingServer {
-        SendingServer(self.sender.get_server_url().into())
+        SendingServer(self.owner.get_server_url().into())
     }
 }
 

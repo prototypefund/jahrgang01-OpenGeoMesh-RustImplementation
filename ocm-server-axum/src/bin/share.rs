@@ -2,8 +2,8 @@ use std::env::home_dir;
 use std::{env, process::exit};
 
 use http::Uri;
-use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_drivers::resources::fs::{Fs, FsResource};
+use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::OcmAddress;
 use ocm_types::share::{NewShare, WebDavPermissions};
@@ -33,13 +33,16 @@ async fn main() {
         exit(1);
     };
 
+    let sender: OcmAddress = format!("{}@localhost:3000", env::var("USERNAME").unwrap())
+        .try_into()
+        .expect("Invalid OCM Address");
     let new_share = NewShare {
         share_with: target.clone(),
         name: resource.name().to_string(),
         description: None,
         provider_id: "test".to_string(),
-        owner: format!("{}@test", env::var("USERNAME").unwrap()),
-        sender: format!("{}@localhost:3000", env::var("USERNAME").unwrap()).try_into().expect("Invalid OCM Address"),
+        owner: sender.clone(),
+        sender,
         owner_display_name: Some(env::var("USERNAME").unwrap()),
         sender_display_name: Some(env::var("USERNAME").unwrap()),
         share_type: ocm_types::common::ShareType::User,
@@ -53,9 +56,13 @@ async fn main() {
         },
     };
 
-    let receiving_server = discover(&ReqwestClient, &Uri::try_from(target.get_server_url()).unwrap(), true)
-        .await
-        .expect("Discovery failed!");
+    let receiving_server = discover(
+        &ReqwestClient,
+        &Uri::try_from(target.get_server_url()).unwrap(),
+        true,
+    )
+    .await
+    .expect("Discovery failed!");
     let share_response = send_share(
         &ReqwestClient,
         &InMemoryShareRepo::default(),

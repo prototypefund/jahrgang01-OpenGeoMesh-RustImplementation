@@ -155,23 +155,23 @@ async fn send_share<S: ShareRepo>(
                 }),
             )
         })?;
-
+    let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
+        .try_into()
+        .expect("Invalid OCM Address");
     let new_share = NewShare {
         share_with: send_share_request.share_with,
         name: resource.name().to_string(),
         description: None,
         provider_id: provider_id.clone().into(),
         // FIXME owner should be provided by resource
-        owner: format!("{}@{}", &user.id, ocm_server_address),
-        sender: format!("{}@{}", &user.id, ocm_server_address)
-            .try_into()
-            .expect("Invalid OCM Address"),
+        owner: sender.clone(),
+        sender,
         owner_display_name: Some(user.name.clone()),
         sender_display_name: Some(user.name.clone()),
         share_type: ocm_types::common::ShareType::User,
         // FIXME clarify if file and folder distinguished (nextcloud does not support folder)
         // -> apparently folders are also called file
-        resource_type: "file".to_string(),//resource.resource_type().to_string(),
+        resource_type: "file".to_string(), //resource.resource_type().to_string(),
         expiration: None,
         code: None,
         protocol: share_protocol,
