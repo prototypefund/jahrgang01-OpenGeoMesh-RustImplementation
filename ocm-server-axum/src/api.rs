@@ -169,7 +169,9 @@ async fn send_share<S: ShareRepo>(
         owner_display_name: Some(user.name.clone()),
         sender_display_name: Some(user.name.clone()),
         share_type: ocm_types::common::ShareType::User,
-        resource_type: resource.resource_type().to_string(),
+        // FIXME clarify if file and folder distinguished (nextcloud does not support folder)
+        // -> apparently folders are also called file
+        resource_type: "file".to_string(),//resource.resource_type().to_string(),
         expiration: None,
         code: None,
         protocol: share_protocol,

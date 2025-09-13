@@ -1,4 +1,4 @@
-use axum::{Json, Router, error_handling::HandleErrorLayer, routing::get};
+use axum::{Router, error_handling::HandleErrorLayer};
 use http::StatusCode;
 
 use ocm_drivers::resources::{fs::Fs, webdav::{Protocol, Webdav}};
@@ -10,13 +10,12 @@ use std::{env::home_dir, io::read_to_string};
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
+#[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
+use opencloudmesh::drivers::users::InMemoryUserRepo;
 use ocm_server_axum::{
     api::user_api, discovery::discovery, notifications::notifications, shares::receiving_server,
 };
 use opencloudmesh::drivers::shares::InMemoryShareRepo;
-#[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
-use opencloudmesh::drivers::users::InMemoryUserRepo;
-use serde_json::json;
 use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
@@ -65,6 +64,7 @@ async fn main() {
     // TODO this should be taken from some config
     let trusted_fqdns = vec![
         "caddy".to_string(),
+        "localhost".to_string(),
         "localhost:3000".to_string(),
         "127.0.0.1:3000".to_string(),
     ];
@@ -76,11 +76,12 @@ async fn main() {
         .layer(handle_error_layer)
         .layer(allowed_hosts_layer);
     // TODO this should be set in config and default to https
-    let scheme = "http";
+    let scheme = "https";
     // if http may be used in discovery. Should only be allowed for testing!
     let allow_http_fallback = true;
     // TODO this should be taken from some config
-    let require_signature = true;
+    // This needs to be false for nextcloud
+    let require_signature = false;
 
     let app = Router::new()
         .merge(discovery(scheme, require_signature).await)
@@ -89,27 +90,7 @@ async fn main() {
             users.clone(),
             require_signature,
         ))
-        .merge(notifications(sent_shares.clone(), received_shares.clone()))
-        // TODO this is necessary to support http with nextcloud??
-        .nest(
-            "/ocs/v2.php/cloud",
-            receiving_server(received_shares.clone(), users, require_signature),
-        )
-        .route(
-            "/status.php",
-            get(|| async {
-                Json(json!({
-                    "installed":true,
-                    "maintenance":false,
-                    "needsDbUpgrade":false,
-                    "version":"31.0.6.2",
-                    "versionstring":"31.0.6",
-                    "edition":"",
-                    "productname":"Nextcloud",
-                    "extendedSupport":false
-                }))
-            }),
-        );
+        .merge(notifications(sent_shares.clone(), received_shares.clone(), require_signature));
 
     #[cfg(feature = "htpasswd-users")]
     let app = app.nest(

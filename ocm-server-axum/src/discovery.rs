@@ -62,13 +62,14 @@ pub async fn handler(
     let discovery = Discovery {
         enabled: true,
         api_version: "1.2.1-wip".to_string(),
-        endpoint: format!("{scheme}://{fqdn}"),
+        end_point: format!("{scheme}://{fqdn}"),
         // resources as provided by nextcloud
+        // TODO derive from available ResourceRepos and Protocols
         resource_types: vec![Resource {
             name: "file".to_string(),
             share_types: vec![ShareType::User, ShareType::Group],
             protocols: HashMap::from_iter(
-                vec![("webdav".to_string(), "/res/webdav".to_string())].into_iter(),
+                vec![("webdav".to_string(), "/dav".to_string())].into_iter(),
             ),
         }],
         capabilities: Some(vec![Capability::ProtocolObject]),

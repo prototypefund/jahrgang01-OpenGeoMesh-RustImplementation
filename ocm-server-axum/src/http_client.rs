@@ -32,6 +32,7 @@ impl HttpClient for ReqwestClient {
 
         let key_id = "http://localhost:3000/.well-kown/ocm#signature";
 
+        #[cfg(not(feature = "nextcloud-hacks"))]
         let request = with_http_signature(request, key_id, &secret_key).await;
         let request2 = request
             .try_into()
