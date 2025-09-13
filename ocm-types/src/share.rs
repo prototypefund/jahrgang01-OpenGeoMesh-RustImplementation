@@ -262,22 +262,22 @@ pub struct Protocol {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebDavProperties {
-    // An URI to access the remote resource. The URI SHOULD be
-    // relative,
-    // such as a key or a UUID, in which case the prefix exposed by the
-    // `/.well-known/ocm` endpoint MUST be used to access the resource,
-    // or it MAY be absolute, including a hostname. The latter is NOT
-    // recommended because of security concerns.
-    // In all cases, for a `folder` resource, the composed URI acts
-    // as the root path, such that other files located within SHOULD
-    // be accessible by appending their relative path to that URI.
+    /// An URI to access the remote resource. The URI SHOULD be
+    /// relative,
+    /// such as a key or a UUID, in which case the prefix exposed by the
+    /// `/.well-known/ocm` endpoint MUST be used to access the resource,
+    /// or it MAY be absolute, including a hostname. The latter is NOT
+    /// recommended because of security concerns.
+    /// In all cases, for a `folder` resource, the composed URI acts
+    /// as the root path, such that other files located within SHOULD
+    /// be accessible by appending their relative path to that URI.
     pub uri: String,
-    // An optional secret to be used to access the resource, such
-    // as
-    // a bearer token. If a `code` is provided, it SHOULD be used
-    // instead via the code flow interaction, and the `sharedSecret`
-    // SHOULD be omitted. To prevent leaking it in logs it MUST NOT
-    // appear in any URI.
+    /// An optional secret to be used to access the resource, such
+    /// as
+    /// a bearer token. If a `code` is provided, it SHOULD be used
+    /// instead via the code flow interaction, and the `sharedSecret`
+    /// SHOULD be omitted. To prevent leaking it in logs it MUST NOT
+    /// appear in any URI.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub shared_secret: Option<String>,
     /// The permissions granted to the sharee.

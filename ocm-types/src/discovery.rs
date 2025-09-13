@@ -16,8 +16,7 @@ pub struct Discovery {
     pub api_version: String,
     /// The URI of the OCM API available at this endpoint
     /// Example: https://my-cloud-storage.org/ocm
-    #[serde(alias="endPoint")] // used by Nextcloud
-    pub endpoint: String,
+    pub end_point: String,
     /// A friendly branding name of this endpoint
     /// Example: MyCloudStorage
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -41,6 +40,7 @@ pub struct Discovery {
     /// ]"#).unwrap();
     /// assert_eq!(capabilities, json);
     /// ```
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub capabilities: Option<Vec<Capability>>,
     /// The criteria for accepting a Share Creation Notification.
     /// As all Receiving Servers should require the use of TLS in API calls,
@@ -62,9 +62,11 @@ pub struct Discovery {
     /// ]"#).unwrap();
     /// assert_eq!(criteria, json);
     /// ```
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub criteria: Option<Vec<Criterium>>,
     /// The signatory used to sign outgoing request to confirm its origin.
     /// The signatory is optional but it MUST contain `id` and `publicKeyPem`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub public_key: Option<PublicKey>,
     /// Optional URL path of a web page where a user can accept an invite, when
     /// query parameters "token" and "providerDomain" are provided. 
@@ -73,6 +75,7 @@ pub struct Discovery {
     /// "/index.php/apps/sciencemesh/accept" is specified here then a 
     /// Where-Are-You-From page could redirect the end-user to 
     /// /index.php/apps/sciencemesh/accept?token=zi5kooKu3ivohr9a&providerDomain=example.com.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub invite_accept_dialog: Option<String>,
 }
 
