@@ -1,7 +1,15 @@
 use http::Uri;
 use serde_json::Value;
 
-
+/// Generic HTTP Client Trait
+///
+/// For [discovery](crate::discovery), sending [shares](crate::share) and 
+/// [notifications](crate::notifications) a HTTP Client is necessary.
+/// By implementing this trait you can use a HTTP Client of your choice for that.
+/// Make sure to implement timeouts and caching as appropriate to your application.
+///
+/// >⚠️  **Note:** Currently when implementing this trait you also need to implement http signatures!
+/// > This might be replace by some hyper based client or service trait in future releases.
 pub trait HttpClient {
     fn get(
         &self,

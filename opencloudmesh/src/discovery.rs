@@ -8,10 +8,13 @@ use ocm_types::{
 
 use crate::common::HttpClient;
 
+/// Well-Known Uri for OCM Discovery
 pub const DISCOVERY_ENDPOINT: &str = "/.well-known/ocm";
+/// Uri for OCM Discovery of legacy OCM Servers
 pub const LEGACY_DISCOVERY_ENDPOINT: &str = "/ocm-provider";
 
 #[derive(Debug)]
+/// Potential Errors when discovering a remote OCM Server
 pub enum DiscoveryError {
     /// Target address for discovery is invalid
     InvalidOcmServerAddress(String),
@@ -22,6 +25,7 @@ pub enum DiscoveryError {
 }
 
 impl DiscoveryError {
+    /// Translate this error into an appropriate HTTP StatusCode
     pub fn status_code(&self) -> http::StatusCode {
         match self {
             DiscoveryError::InvalidOcmServerAddress(_) => http::StatusCode::NOT_ACCEPTABLE,
@@ -65,12 +69,16 @@ impl From<serde_json::Error> for DiscoveryError {
     }
 }
 
+/// Discover API endpoint, version, public key and capabilities of an OCM Server
+///
+/// * `target` - Adress of the OCM Server to discover
+/// * `allow_http_fallback` - Discovery SHOULD only be done via HTTPS. This allows Fallback to HTTP if HTTPS is not
+///   available for the given target Uri.
 pub async fn discover(
     http_client: &impl HttpClient,
     target: &Uri,
     allow_http_fallback: bool,
 ) -> Result<Discovery, DiscoveryError> {
-    // FIXME timeout (reasonaable time)
     // At the start of the process, the Discovering Server has either an OCM Address, or just an
     // FQDN from for instance the `recipientProvider` field of an Invite Acceptance Request.
 

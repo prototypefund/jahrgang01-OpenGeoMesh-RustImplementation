@@ -9,6 +9,7 @@ pub struct User{
     pub name: String,
 }
 
+/// Provide access to users on this OCM Server which can send or recieve shares.
 pub trait UserRepo: Clone + Send + Sync {
     fn insert(
         &self,
@@ -31,6 +32,7 @@ pub trait UserRepo: Clone + Send + Sync {
 }
 
 #[derive(Debug, Clone)]
+/// Errors when retrieving users.
 pub enum UserRepoError {
     RepoAccessFailed,
     NotFound(String),
@@ -43,6 +45,7 @@ impl<T> From<PoisonError<T>> for UserRepoError {
 }
 
 #[derive(Debug, Clone, Default)]
+/// Store Users in memory for testing.
 pub struct InMemoryUserRepo {
     map: Arc<Mutex<HashMap<String, User>>>,
 }

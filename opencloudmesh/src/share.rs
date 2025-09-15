@@ -22,10 +22,12 @@ use crate::{
     },
 };
 
+/// Uri for sending or receiving shares
 pub const SHARE_ENDPOINT: &str = "/shares";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(into = "Error")]
+// Errors when receiving shares.
 pub enum ReceiveShareError {
     InvalidShareWith(String),
     UserNotFound { user: String },
@@ -103,7 +105,7 @@ impl From<ShareRepoError> for ReceiveShareError {
     }
 }
 
-/// Receive a share from a remote sender
+/// Receive a share from a remote sender.
 ///
 /// If the received share is acceptable the share is stored in the provided [ShareRepo].
 /// Success or Errors are returned as OCM Types.
@@ -204,7 +206,7 @@ pub async fn send_share<S: ShareRepo>(
     share_repo: &S,
     receiving_server: &Discovery,
     mut new_share: NewShare,
-) -> Result<ShareCreationResponse, ShareError> {
+) -> Result<ShareCreationResponse, SendShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
 
@@ -221,7 +223,7 @@ pub async fn send_share<S: ShareRepo>(
         .end_point
         .as_str()
         .try_into()
-        .map_err(ShareError::InvalidOcmEndpoint)?;
+        .map_err(SendShareError::InvalidOcmEndpoint)?;
 
     // TODO decide if this check is actually necessary or complicates webfinger redirect setups
     if !new_share.share_with.get_server_url().ends_with(
@@ -230,7 +232,7 @@ pub async fn send_share<S: ShareRepo>(
             .map(|host| host.as_str())
             .unwrap_or(""),
     ) {
-        Err(ShareError::InvalidShareWith(format!(
+        Err(SendShareError::InvalidShareWith(format!(
             "FQDN of shareWith must match receiving server: {} <-> {}",
             receiving_server_endpoint
                 .authority()
@@ -241,7 +243,7 @@ pub async fn send_share<S: ShareRepo>(
     }
 
     if !receiving_server.enabled {
-        Err(ShareError::RecievingServerNotEnabled)?
+        Err(SendShareError::RecievingServerNotEnabled)?
     };
 
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
@@ -254,7 +256,8 @@ pub async fn send_share<S: ShareRepo>(
     // * to the `/shares` path in the Receiving Server's OCM API
     // * using `application/json` as the `Content-Type` HTTP request header
     // * its request body containing a JSON document representing an object with the fields as described below
-    // TODO * using TLS
+    // FIXME check if http fallback is allowed or leave this to the HTTP Client?? 
+    // * using TLS
     // * using [httpsig](https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12)
     let scheme = receiving_server_endpoint
         .scheme_str()
@@ -275,10 +278,10 @@ pub async fn send_share<S: ShareRepo>(
             serde_json::to_value(&new_share).unwrap(),
         )
         .await
-        .map_err(ShareError::RequestError)?;
+        .map_err(SendShareError::RequestError)?;
 
     let share_creation_response: ShareCreationResponse =
-        serde_json::from_str(&resp).map_err(|e| ShareError::RequestError(e.to_string()))?;
+        serde_json::from_str(&resp).map_err(|e| SendShareError::RequestError(e.to_string()))?;
 
     // store the created share
     share_repo.insert(sending_server, new_share).await?;
@@ -287,7 +290,8 @@ pub async fn send_share<S: ShareRepo>(
 }
 
 #[derive(Debug)]
-pub enum ShareError {
+/// Errors when sending a share.
+pub enum SendShareError {
     InvalidOcmEndpoint(InvalidUri),
     RecievingServerNotEnabled,
     VersionCompatiblity(String),
@@ -297,42 +301,42 @@ pub enum ShareError {
     InvalidSender(),
 }
 
-impl ShareError {
+impl SendShareError {
     pub fn status_code(&self) -> http::StatusCode {
         match self {
-            ShareError::RecievingServerNotEnabled => http::StatusCode::BAD_GATEWAY,
-            ShareError::VersionCompatiblity(_) => http::StatusCode::BAD_GATEWAY,
-            ShareError::RequestError(_) => http::StatusCode::BAD_GATEWAY,
-            ShareError::StoringShareFailed(_) => http::StatusCode::INTERNAL_SERVER_ERROR,
-            ShareError::InvalidShareWith(_) => http::StatusCode::NOT_ACCEPTABLE,
-            ShareError::InvalidSender() => http::StatusCode::NOT_ACCEPTABLE,
-            ShareError::InvalidOcmEndpoint(_) => http::StatusCode::NOT_ACCEPTABLE,
+            SendShareError::RecievingServerNotEnabled => http::StatusCode::BAD_GATEWAY,
+            SendShareError::VersionCompatiblity(_) => http::StatusCode::BAD_GATEWAY,
+            SendShareError::RequestError(_) => http::StatusCode::BAD_GATEWAY,
+            SendShareError::StoringShareFailed(_) => http::StatusCode::INTERNAL_SERVER_ERROR,
+            SendShareError::InvalidShareWith(_) => http::StatusCode::NOT_ACCEPTABLE,
+            SendShareError::InvalidSender() => http::StatusCode::NOT_ACCEPTABLE,
+            SendShareError::InvalidOcmEndpoint(_) => http::StatusCode::NOT_ACCEPTABLE,
         }
     }
 }
 
-impl From<ShareError> for ocm_types::error::Error {
-    fn from(value: ShareError) -> Self {
+impl From<SendShareError> for ocm_types::error::Error {
+    fn from(value: SendShareError) -> Self {
         match value {
-            ShareError::RecievingServerNotEnabled => Error {
+            SendShareError::RecievingServerNotEnabled => Error {
                 message: "DISABLED_OCM_SERVER".to_string(),
                 validation_errors: vec![],
             },
-            ShareError::VersionCompatiblity(v) => Error {
+            SendShareError::VersionCompatiblity(v) => Error {
                 message: "UNSUPPORTED_OCM_VERSION".to_string(),
                 validation_errors: vec![ValidationError {
                     name: Some("UNSUPPORTED_OCM_VERSION".to_string()),
                     message: Some(v),
                 }],
             },
-            ShareError::RequestError(e) => Error {
+            SendShareError::RequestError(e) => Error {
                 message: "REQUEST_ERROR".to_string(),
                 validation_errors: vec![ValidationError {
                     name: Some("OCM Server rejected request".to_string()),
                     message: Some(e.to_string()),
                 }],
             },
-            ShareError::StoringShareFailed(_share_repo_error) => Error {
+            SendShareError::StoringShareFailed(_share_repo_error) => Error {
                 message: "STORAGE_ERROR".to_string(),
                 validation_errors: vec![ValidationError {
                     name: Some("Failed to store sent share".to_string()),
@@ -340,18 +344,18 @@ impl From<ShareError> for ocm_types::error::Error {
                     message: None,
                 }],
             },
-            ShareError::InvalidSender() => Error {
+            SendShareError::InvalidSender() => Error {
                 message: "INVALID_SENDER".to_string(),
                 validation_errors: vec![],
             },
-            ShareError::InvalidShareWith(e) => Error {
+            SendShareError::InvalidShareWith(e) => Error {
                 message: "INVALID_RECIPIENT".to_string(),
                 validation_errors: vec![ValidationError {
                     name: None,
                     message: Some(e.to_string()),
                 }],
             },
-            ShareError::InvalidOcmEndpoint(e) => Error {
+            SendShareError::InvalidOcmEndpoint(e) => Error {
                 message: "INVALID_OCM_ENDPOINT".to_string(),
                 validation_errors: vec![ValidationError {
                     name: Some("INVALID_OCM_ENDPOINT".to_string()),
@@ -362,7 +366,7 @@ impl From<ShareError> for ocm_types::error::Error {
     }
 }
 
-impl From<ShareRepoError> for ShareError {
+impl From<ShareRepoError> for SendShareError {
     fn from(value: ShareRepoError) -> Self {
         Self::StoringShareFailed(value)
     }
@@ -372,7 +376,7 @@ impl From<ShareRepoError> for ShareError {
 fn try_convert_to_legacy_share(
     new_share: &mut NewShare,
     recieving_server: &ocm_types::discovery::Discovery,
-) -> Result<(), ShareError> {
+) -> Result<(), SendShareError> {
     if recieving_server
         .capabilities
         .as_ref()
@@ -383,7 +387,7 @@ fn try_convert_to_legacy_share(
             || new_share.protocol.datatx.is_some()
             || !new_share.protocol.additional_protocols.is_empty()
         {
-            Err(ShareError::VersionCompatiblity(
+            Err(SendShareError::VersionCompatiblity(
                 "OCM v1.0 does not support multi protocol".to_string(),
             ))?;
         } else if let Some(webdav) = new_share.protocol.webdav.clone() {
@@ -391,7 +395,7 @@ fn try_convert_to_legacy_share(
             new_share.protocol.options = Some(
                 webdav
                     .try_into()
-                    .map_err(|e| ShareError::VersionCompatiblity(
+                    .map_err(|e| SendShareError::VersionCompatiblity(
                         format!("failed to convert multi webdav share to legacy webdav share to support v1.0 OCM recipient: {e}"))
                     )?,
             );

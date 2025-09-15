@@ -7,7 +7,12 @@ use std::{
 use ocm_types::{common::OcmAddress, error::Error, share::{NewShare, SendingServer}};
 use serde::Serialize;
 
+/// Implement this trait to persist sent and received shares.
+///
+/// > **Note:** This trait might separated for sent and received shares in future
+/// > releases.
 pub trait ShareRepo: Debug + Clone + Send + Sync {
+    /// Store a new share.
     fn insert(
         &self,
         sending_server: SendingServer,
@@ -15,6 +20,10 @@ pub trait ShareRepo: Debug + Clone + Send + Sync {
     ) -> impl std::future::Future<Output = Result<Option<NewShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
+    /// Get a share by [SendingServer] and provider_id
+    ///
+    /// As the ProviderId is only unique per [SendingServer], it is not sufficient to identify a
+    /// share.
     fn get(
         &self,
         sending_server: SendingServer,
@@ -22,18 +31,21 @@ pub trait ShareRepo: Debug + Clone + Send + Sync {
     ) -> impl std::future::Future<Output = Result<NewShare, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
+    /// Get all shares sent by the given sender.
     fn get_by_sender(
         &self,
         sender: &OcmAddress,
     ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
+    /// Get all shares sent to the given recipient.
     fn get_by_recipient(
         &self,
         recipient: &OcmAddress,
     ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
+    /// Delete a share.
     fn remove(
         &self,
         sending_server: SendingServer,
@@ -45,11 +57,14 @@ pub trait ShareRepo: Debug + Clone + Send + Sync {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(into = "ocm_types::error::Error")]
+// TODO extend
+/// Errors when storing and retrieving shares.
 pub enum ShareRepoError {
     NotFound,
 }
 
 impl ShareRepoError {
+    /// Translate this error into an appropriate HTTP StatusCode
     pub fn status_code(&self) -> http::StatusCode {
         match self {
             ShareRepoError::NotFound => http::StatusCode::NOT_FOUND,
@@ -69,6 +84,7 @@ impl From<ShareRepoError> for Error {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+// FIXME move to ocm_types or drop
 pub struct ProviderId(String);
 
 impl From<ProviderId> for String{
@@ -90,6 +106,7 @@ impl AsRef<str> for ProviderId {
 }
 
 #[derive(Debug, Clone, Default)]
+/// Store sent or received shares in memory. Mostly intended for testing.
 pub struct InMemoryShareRepo {
     map: Arc<Mutex<HashMap<(SendingServer, ProviderId), NewShare>>>,
 }

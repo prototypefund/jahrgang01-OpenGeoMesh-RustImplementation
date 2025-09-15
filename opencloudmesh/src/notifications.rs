@@ -12,15 +12,15 @@ use ocm_types::{
 
 use crate::{
     common::HttpClient,
-    discovery::DiscoveryError,
     drivers::shares::{ShareRepo, ShareRepoError},
 };
 
+/// Uri of the notifications endpoint.
 pub const NOTIFICATION_ENDPOINT: &str = "/notifications";
 
 #[derive(Debug)]
+/// Potential errors when sending or receiving notifications.
 pub enum NotificationError {
-    DiscoveryFailed(DiscoveryError),
     InvalidOcmEndpoint(InvalidUri),
     SerdeError(serde_json::Error),
     RequestError(String),
@@ -33,12 +33,10 @@ impl From<serde_json::Error> for NotificationError {
     }
 }
 
-impl From<DiscoveryError> for NotificationError {
-    fn from(value: DiscoveryError) -> Self {
-        Self::DiscoveryFailed(value)
-    }
-}
-
+/// Send a notification to an OCM Server
+///
+/// * `ocm_server` OCM Server to which the notification is sent
+/// * `notification` notification to send
 pub async fn send_notification(
     client: &impl HttpClient,
     ocm_server: &Discovery,
@@ -67,9 +65,11 @@ pub async fn send_notification(
         .map_err(NotificationError::RequestError)
 }
 
+/// Receive a notification from an OCM Server
 pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
     sent_shares: &S,
     received_shares: &R,
+    //FIXME 
     sending_server: SendingServer,
     notification: NewNotification,
 ) -> Result<(), (StatusCode, Error)> {
