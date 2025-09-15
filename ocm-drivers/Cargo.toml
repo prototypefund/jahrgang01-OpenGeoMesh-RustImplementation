@@ -11,7 +11,7 @@ webdav = ["dep:dav-server", "dep:tower-http", "dep:tower", "dep:http-body", "dep
 nextcloud-hacks = ["dep:base64"]
 
 [dependencies]
-ocm-types = { version = "0.1.2", path = "../ocm-types" }
+ocm-types = { version = "0.1", path = "../ocm-types" }
 opencloudmesh = { version = "0.2.0", path = "../opencloudmesh"}
 uzers = { version = "0.12.0", optional = true}
 serde = { version = "1", features = ["derive"] }
