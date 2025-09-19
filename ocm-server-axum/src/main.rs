@@ -1,7 +1,9 @@
 use axum::{Router, error_handling::HandleErrorLayer};
 use http::StatusCode;
 
-use ocm_drivers::resources::{fs::Fs, webdav::{Protocol, Webdav}};
+use ocm_drivers::resources::fs::Fs;
+use ocm_drivers::protocols::webdav::Webdav;
+use ocm_drivers::protocols::Protocol;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
 #[cfg(feature = "htpasswd-users")]

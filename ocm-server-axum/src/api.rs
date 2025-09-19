@@ -11,7 +11,9 @@ use http::{HeaderValue, StatusCode, Uri};
 use ocm_drivers::resources::{
     Resource, ResourceRepo,
     fs::{Fs, FsResource},
-    webdav::{Protocol, Webdav},
+};
+use ocm_drivers::protocols::{
+    Protocol, webdav::Webdav
 };
 use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
 use opencloudmesh::{

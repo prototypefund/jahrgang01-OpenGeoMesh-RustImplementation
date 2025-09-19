@@ -1,5 +1,3 @@
-pub mod webdav;
-
 pub trait ResourceRepo: Clone + Send + Sync {
     type Item: Resource + Send;
 

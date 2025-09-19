@@ -19,16 +19,8 @@ use ocm_types::share::{WebDavPermissions, WebDavProperties};
 use opencloudmesh::drivers::shares::ProviderId;
 use tower::Service;
 
-use super::{Resource, fs::FsResource};
+use crate::{protocols::Protocol, resources::{fs::FsResource, Resource}};
 
-pub trait Protocol<R: Resource>: Clone + Send + Sync {
-    fn new(endpoint: Uri) -> Self;
-    fn share_resource(
-        &mut self,
-        resource: &R,
-        provider_id: &ProviderId,
-    ) -> Result<ocm_types::share::Protocol, &'static str>;
-}
 
 #[derive(Clone)]
 pub struct Webdav<R> {

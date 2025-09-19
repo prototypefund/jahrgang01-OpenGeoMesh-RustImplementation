@@ -4,4 +4,6 @@
 pub mod users;
 /// Provide access to sharable resources on this instance.
 pub mod resources;
+/// Protocols to access shared resources. 
+pub mod protocols;
 
