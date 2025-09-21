@@ -27,6 +27,7 @@ async fn main() {
     let resource = if let Some(resource) = args.get(2) {
         resource_repo
             .get_resource(resource)
+            .await
             .expect("Invalid resource!")
     } else {
         eprintln!("No resource provided!");

@@ -138,6 +138,7 @@ async fn send_share<S: ShareRepo>(
     let resource = state
         .resource_repo
         .get_resource(&send_share_request.resource)
+        .await
         .expect("Invalid resource!");
 
     let receiving_server =

@@ -1,11 +1,20 @@
+#[cfg(feature = "ogcapi")]
+pub mod ogcapi;
+
 pub trait ResourceRepo: Clone + Send + Sync {
     type Item: Resource + Send;
 
-    fn get_resource(&self, resource_id: &str) -> Result<Self::Item, ResourceError>;
+    fn get_resource(&self, resource_id: &str) -> impl Future<Output = Result<Self::Item, ResourceError>> + Send;
 }
 
 #[derive(Debug)]
 pub enum ResourceError {
+    /// Provided resource id is not valid for this resource repo.
+    // FIXME cleanup .0 is source error as string
+    InvalidResourceId(String),
+    /// Requested resource not valid for this resource repo.
+    // FIXME cleanup .0 is source error as string
+    InvalidResource(String),
     NotFound,
     Io(std::io::Error),
 }
@@ -23,6 +32,8 @@ pub trait Resource: Clone {
     /// Display Name of this resource e.g. "Examplefolder"
     fn name(&self) -> &str;
     /// A supported resource type (file, folder, calendar, contact, ...)
+    // FIXME is this an attribute of a resource, a resource repo or a protocol??
+    // apparently "file" is used equivalent to "webdav" ??
     fn resource_type(&self) -> &str;
 }
 
@@ -47,7 +58,7 @@ pub mod fs {
     impl ResourceRepo for Fs {
         type Item = FsResource;
 
-        fn get_resource(&self, resource_id: &str) -> Result<FsResource, super::ResourceError> {
+        async fn get_resource(&self, resource_id: &str) -> Result<FsResource, super::ResourceError> {
             let path: PathBuf = resource_id.into();
             dbg!(&path);
             let path = path.canonicalize()?;
