@@ -8,7 +8,7 @@ default = ["htpasswd-users", "webdav", "ogcapi"]
 unix-users = ["dep:uzers"]
 htpasswd-users = []
 webdav = ["dep:dav-server", "dep:tower-http", "dep:tower", "dep:http-body", "dep:http-body-util", "dep:axum-core"]
-ogcapi = ["dep:ogcapi-types", "dep:serde_json"]
+ogcapi = ["dep:ogcapi-types", "dep:serde_json", "dep:ogcapi-proxy", "dep:hyper-util"]
 nextcloud-hacks = ["dep:base64"]
 
 [dependencies]
@@ -28,3 +28,5 @@ base64 = { version = "0.22", optional = true }
 
 ogcapi-types = { version = "0.3.0", optional = true }
 serde_json = { version = "1", optional = true }
+ogcapi-proxy = { path = "../../ogcapi-proxy/", optional = true }
+hyper-util = { version = "0.1.17", optional = true }

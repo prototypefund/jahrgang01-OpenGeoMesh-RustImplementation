@@ -29,7 +29,9 @@ pub struct Webdav<R> {
     res: PhantomData<R>,
 }
 
-impl Protocol<FsResource> for Webdav<FsResource> {
+impl Protocol for Webdav<FsResource> {
+    type ResourceType = FsResource;
+
     fn new(endpoint: Uri) -> Self {
         Self {
             endpoint,
@@ -38,7 +40,7 @@ impl Protocol<FsResource> for Webdav<FsResource> {
         }
     }
 
-    fn share_resource(
+    async fn share_resource(
         &mut self,
         resource: &FsResource,
         provider_id: &ProviderId,

@@ -1,14 +1,24 @@
 use axum::{Router, error_handling::HandleErrorLayer};
 use http::StatusCode;
 
+#[cfg(feature = "webdav")]
 use ocm_drivers::resources::fs::Fs;
+#[cfg(feature = "webdav")]
 use ocm_drivers::protocols::webdav::Webdav;
+#[cfg(feature = "webdav")]
+use std::env::home_dir;
 use ocm_drivers::protocols::Protocol;
+#[cfg(feature = "ogcapi")]
+use ocm_drivers::resources::ogcapi::OgcApi;
+#[cfg(feature = "ogcapi")]
+use ocm_drivers::protocols::opengeomesh::OpenGeoMesh;
+#[cfg(feature = "ogcapi")]
+use ocm_server_axum::http_client::ReqwestClient;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
-use std::{env::home_dir, io::read_to_string};
+use std::{io::read_to_string};
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
@@ -55,10 +65,20 @@ async fn main() {
         HtpasswdUserRepo::new(&mut user_file)
     };
 
-    let resource_repo = Fs::new(home_dir().unwrap());
-
     #[cfg(feature = "webdav")]
-    let webdav_protocol = Webdav::new("/dav".parse().unwrap());
+    let resource_repo = Fs::new(home_dir().unwrap());
+    #[cfg(feature = "webdav")]
+    let protocol = Webdav::new("/dav".parse().unwrap());
+   
+    #[cfg(feature = "ogcapi")]
+    // set rustls default crypto provider to avoid conflicts between request and axum_reverse_proxy
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    
+    #[cfg(feature = "ogcapi")]
+    let resource_repo = OgcApi::new(ReqwestClient, "https://demo.pygeoapi.io/stable/".parse().unwrap());
+
+    #[cfg(feature = "ogcapi")]
+    let protocol = OpenGeoMesh::new("/collections".parse().unwrap());
 
     let sent_shares = InMemoryShareRepo::default();
     let received_shares = InMemoryShareRepo::default();
@@ -78,7 +98,7 @@ async fn main() {
         .layer(handle_error_layer)
         .layer(allowed_hosts_layer);
     // TODO this should be set in config and default to https
-    let scheme = "https";
+    let scheme = "http";
     // if http may be used in discovery. Should only be allowed for testing!
     let allow_http_fallback = true;
     // TODO this should be taken from some config
@@ -103,14 +123,16 @@ async fn main() {
             sent_shares,
             received_shares,
             resource_repo,
-            webdav_protocol.clone(),
+            protocol.clone(),
             allow_http_fallback,
             scheme,
         ),
     );
 
     #[cfg(feature = "webdav")]
-    let app = app.nest_service("/dav/", webdav_protocol);
+    let app = app.nest_service("/dav/", protocol);
+    #[cfg(feature = "ogcapi")]
+    let app = app.nest_service("/collections/", protocol);
 
     let app = app.layer(layer);
 

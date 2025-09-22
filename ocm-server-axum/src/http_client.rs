@@ -4,6 +4,7 @@ use tower::Service;
 
 use crate::http_signatures::{key_provider::get_or_create_secret_key, with_http_signature};
 
+#[derive(Debug, Clone)]
 pub struct ReqwestClient;
 
 impl HttpClient for ReqwestClient {

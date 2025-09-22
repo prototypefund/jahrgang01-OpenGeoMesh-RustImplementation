@@ -23,13 +23,15 @@ impl<C: HttpClient + Clone + Send + Sync> ResourceRepo for OgcApi<C> {
     type Item = CollectionResource;
 
     async fn get_resource(&self, resource_id: &str) -> Result<Self::Item, super::ResourceError> {
-        let collection_uri = format!("{}/collections/{resource_id}", self.endpoint)
+        // TODO this should be resolved from ogcapi root path
+        let collection_uri = format!("{}/collections", self.endpoint)
             .parse()
             .map_err(|e: http::uri::InvalidUri| {
                 super::ResourceError::InvalidResourceId(e.to_string())
             })?;
         match self.http_client.get(&collection_uri).await {
             Ok(response) => {
+                dbg!(&response);
                 let collections: Collections = serde_json::from_str(&response)
                     .map_err(|e| super::ResourceError::InvalidResource(e.to_string()))?;
                 let mut collection: Collection = collections
