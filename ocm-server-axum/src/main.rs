@@ -18,7 +18,7 @@ use ocm_server_axum::http_client::ReqwestClient;
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
-use std::{io::read_to_string};
+use std::io::read_to_string;
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
@@ -78,7 +78,7 @@ async fn main() {
     let resource_repo = OgcApi::new(ReqwestClient, "https://demo.pygeoapi.io/stable/".parse().unwrap());
 
     #[cfg(feature = "ogcapi")]
-    let protocol = OpenGeoMesh::new("/collections".parse().unwrap());
+    let protocol = OpenGeoMesh::new("/ogm".parse().unwrap());
 
     let sent_shares = InMemoryShareRepo::default();
     let received_shares = InMemoryShareRepo::default();
@@ -132,7 +132,7 @@ async fn main() {
     #[cfg(feature = "webdav")]
     let app = app.nest_service("/dav/", protocol);
     #[cfg(feature = "ogcapi")]
-    let app = app.nest_service("/collections/", protocol);
+    let app = app.nest_service("/ogm/", protocol);
 
     let app = app.layer(layer);
 

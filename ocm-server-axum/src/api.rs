@@ -8,8 +8,8 @@ use axum::{
 };
 use htpasswd_verify::Htpasswd;
 use http::{HeaderValue, StatusCode, Uri};
-use ocm_drivers::protocols::Protocol;
 use ocm_drivers::resources::{Resource, ResourceRepo};
+use ocm_drivers::protocols::Protocol;
 use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
 use opencloudmesh::{
     discovery::discover,
@@ -159,7 +159,7 @@ where
         .resource_repo
         .get_resource(&send_share_request.resource)
         .await
-        .expect("Invalid resource!");
+        .map_err(|e| (e.status_code(), Json(e.into())))?;
 
     let receiving_server =
         Uri::try_from(send_share_request.share_with.get_server_url()).expect("Invalid share_with!");

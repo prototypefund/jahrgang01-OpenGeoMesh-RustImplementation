@@ -68,48 +68,9 @@ impl Service<Request<axum_core::body::Body>> for OpenGeoMesh<CollectionResource>
     }
 
     fn call(&mut self, req: Request<axum_core::body::Body>) -> Self::Future {
-        // let path = req.uri().path().trim_start_matches('/');
-        // let (provider_id, _) = path.split_once('/').unwrap_or((path, "/"));
-
-        // #[cfg(feature = "nextcloud-hacks")]
-        // let provider_id = extract_provider_id_from_basic_auth_secret(&req, provider_id);
+        // FIXME check token!!
 
         self.collections.call(req)
 
-        // let this = self.clone();
-        // let provider_id = provider_id.to_owned().into();
-        // let servers = this
-        //     .share_servers
-        //     .read()
-        //     .expect("Failed to get share servers lock");
-        // let dav_handler = servers.get(&provider_id);
-        // if let Some(dav_handler) = dav_handler {
-        //     dbg!("Found the handler");
-        //     let dav_handler = dav_handler.clone();
-        //     // TODO use original uri instead
-        //     let uri = format!(
-        //         "{}/{}{}",
-        //         self.endpoint,
-        //         provider_id.as_ref(),
-        //         req.uri().path().trim_start_matches(provider_id.as_ref())
-        //     )
-        //     .parse()
-        //     .unwrap();
-        //     let (mut parts, body) = req.into_parts();
-        //     parts.uri = uri;
-        //     let req = Request::from_parts(parts, body);
-        //     dbg!(&req);
-
-        //     Box::pin(async move {
-        //         Ok(resp)
-        //     })
-        // } else {
-        //     Box::pin(async {
-        //         Ok(Response::builder()
-        //             .status(404)
-        //             .body(axum_core::body::Body::empty())
-        //             .unwrap())
-        //     })
-        // }
     }
 }

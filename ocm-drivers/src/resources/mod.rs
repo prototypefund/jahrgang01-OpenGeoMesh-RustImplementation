@@ -1,10 +1,16 @@
+use http::StatusCode;
+use ocm_types::error::Error;
+
 #[cfg(feature = "ogcapi")]
 pub mod ogcapi;
 
 pub trait ResourceRepo: Clone + Send + Sync {
     type Item: Resource + Send;
 
-    fn get_resource(&self, resource_id: &str) -> impl Future<Output = Result<Self::Item, ResourceError>> + Send;
+    fn get_resource(
+        &self,
+        resource_id: &str,
+    ) -> impl Future<Output = Result<Self::Item, ResourceError>> + Send;
 }
 
 #[derive(Debug)]
@@ -19,13 +25,47 @@ pub enum ResourceError {
     Io(std::io::Error),
 }
 
+impl From<ResourceError> for Error {
+    fn from(value: ResourceError) -> Self {
+        match value {
+            ResourceError::InvalidResourceId(id_error) => Error {
+                message: format!("Id is invalid: {id_error}"),
+                validation_errors: vec![],
+            },
+            ResourceError::InvalidResource(resource_error) => Error {
+                message: format!("Resource was found but is invalid: {resource_error}"),
+                validation_errors: vec![],
+            },
+            ResourceError::NotFound => Error {
+                message: "Resource was not found".to_string(),
+                validation_errors: vec![],
+            },
+            ResourceError::Io(error) => Error {
+                message: format!("Resource could not be accessed: {error}"),
+                validation_errors: vec![],
+            },
+        }
+    }
+}
+
+impl ResourceError {
+    pub fn status_code(&self) -> StatusCode {
+        match self {
+            ResourceError::InvalidResourceId(_) => StatusCode::NOT_ACCEPTABLE,
+            ResourceError::InvalidResource(_) => StatusCode::BAD_GATEWAY,
+            ResourceError::NotFound => StatusCode::NOT_FOUND,
+            ResourceError::Io(_) => StatusCode::BAD_GATEWAY,
+        }
+    }
+}
+
 impl From<std::io::Error> for ResourceError {
     fn from(value: std::io::Error) -> Self {
         Self::Io(value)
     }
 }
 
-/// the piece of data or interaction to which access is being granted, including but not 
+/// the piece of data or interaction to which access is being granted, including but not
 /// limited to: a file or folder, a video call, a contact, a printer queue, etc.
 pub trait Resource: Clone {
     fn uri(&self) -> &str;
@@ -58,7 +98,10 @@ pub mod fs {
     impl ResourceRepo for Fs {
         type Item = FsResource;
 
-        async fn get_resource(&self, resource_id: &str) -> Result<FsResource, super::ResourceError> {
+        async fn get_resource(
+            &self,
+            resource_id: &str,
+        ) -> Result<FsResource, super::ResourceError> {
             let path: PathBuf = resource_id.into();
             dbg!(&path);
             let path = path.canonicalize()?;
@@ -104,14 +147,22 @@ pub mod fs {
                 // FIXME this will fail on some paths!
                 FsResource::File(path_buf) => path_buf,
                 FsResource::Dir(path_buf) => path_buf,
-            }.as_path().as_os_str().to_str().unwrap()
+            }
+            .as_path()
+            .as_os_str()
+            .to_str()
+            .unwrap()
         }
 
         fn name(&self) -> &str {
             match self {
                 FsResource::File(path_buf) => path_buf,
                 FsResource::Dir(path_buf) => path_buf,
-            }.file_name().unwrap().to_str().unwrap()
+            }
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
         }
 
         fn resource_type(&self) -> &str {

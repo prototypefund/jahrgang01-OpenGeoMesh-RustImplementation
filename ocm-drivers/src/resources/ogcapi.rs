@@ -24,11 +24,9 @@ impl<C: HttpClient + Clone + Send + Sync> ResourceRepo for OgcApi<C> {
 
     async fn get_resource(&self, resource_id: &str) -> Result<Self::Item, super::ResourceError> {
         // TODO this should be resolved from ogcapi root path
-        let collection_uri = format!("{}/collections", self.endpoint)
-            .parse()
-            .map_err(|e: http::uri::InvalidUri| {
-                super::ResourceError::InvalidResourceId(e.to_string())
-            })?;
+        let collection_uri = format!("{}/collections", self.endpoint).parse().map_err(
+            |e: http::uri::InvalidUri| super::ResourceError::InvalidResourceId(e.to_string()),
+        )?;
         match self.http_client.get(&collection_uri).await {
             Ok(response) => {
                 dbg!(&response);
@@ -39,17 +37,20 @@ impl<C: HttpClient + Clone + Send + Sync> ResourceRepo for OgcApi<C> {
                     .into_iter()
                     .find(|c| c.id == resource_id)
                     .ok_or(super::ResourceError::NotFound)?;
-                let uri = collection
+                let mut uri = collection
                     .links
                     .get_base_url()
                     .ok_or(super::ResourceError::InvalidResource(
                         "Missing Base Url".to_string(),
-                    ))?
-                    .to_string();
+                    ))?;
+                    // drop query of base path
+                uri.set_query(None);
 
-                Ok(CollectionResource { uri, collection })
+                Ok(CollectionResource { uri: uri.to_string(), collection })
             }
-            Err(e) => Err(super::ResourceError::InvalidResource(format!("Failed to access OGCAPI: {}", e))),
+            Err(e) => Err(super::ResourceError::InvalidResource(format!(
+                "Failed to access OGCAPI: {e}"
+            ))),
         }
     }
 }
