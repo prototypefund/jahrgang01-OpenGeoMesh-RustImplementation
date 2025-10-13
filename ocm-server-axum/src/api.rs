@@ -193,9 +193,7 @@ where
         owner_display_name: Some(user.name.clone()),
         sender_display_name: Some(user.name.clone()),
         share_type: ocm_types::common::ShareType::User,
-        // FIXME clarify if file and folder distinguished (nextcloud does not support folder)
-        // -> apparently folders are also called file
-        resource_type: "file".to_string(), //resource.resource_type().to_string(),
+        resource_type: resource.resource_type().to_owned(),
         expiration: None,
         code: None,
         protocol: share_protocol,

@@ -1,11 +1,21 @@
+use ocm_types::common::ShareType;
 use serde_json::json;
+use std::{
+    collections::HashMap,
+    convert::Infallible,
+    marker::PhantomData,
+    pin::Pin,
+    task::{Context, Poll},
+};
 use tower::Service;
-use std::{collections::HashMap, convert::Infallible, marker::PhantomData, pin::Pin, task::{Context, Poll}};
 
 use http::{Request, Response, Uri};
 use ogcapi_proxy::{CollectionProxy, CollectionsProxy};
 
-use crate::{protocols::Protocol, resources::{ogcapi::CollectionResource, Resource}};
+use crate::{
+    protocols::Protocol,
+    resources::{Resource, ogcapi::CollectionResource},
+};
 
 #[derive(Clone)]
 pub struct OpenGeoMesh<R: Resource + Send + Sync> {
@@ -14,9 +24,7 @@ pub struct OpenGeoMesh<R: Resource + Send + Sync> {
     res: PhantomData<R>,
 }
 
-impl Protocol
-    for OpenGeoMesh<CollectionResource>
-{
+impl Protocol for OpenGeoMesh<CollectionResource> {
     type ResourceType = CollectionResource;
 
     fn new(endpoint: Uri) -> Self {
@@ -53,8 +61,17 @@ impl Protocol
             ..Default::default()
         })
     }
-}
 
+    fn resource_type(&self) -> ocm_types::discovery::Resource {
+        ocm_types::discovery::Resource {
+            name: Self::ResourceType::RESOURCE_TYPE.to_owned(),
+            share_types: vec![ShareType::User],
+            protocols: HashMap::from_iter(
+                vec![("opengeomesh".to_string(), self.endpoint.to_string())],
+            ),
+        }
+    }
+}
 
 impl Service<Request<axum_core::body::Body>> for OpenGeoMesh<CollectionResource> {
     type Response = Response<axum_core::body::Body>;
@@ -71,6 +88,5 @@ impl Service<Request<axum_core::body::Body>> for OpenGeoMesh<CollectionResource>
         // FIXME check token!!
 
         self.collections.call(req)
-
     }
 }

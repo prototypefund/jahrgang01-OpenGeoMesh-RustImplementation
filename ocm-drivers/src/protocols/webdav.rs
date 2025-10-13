@@ -15,12 +15,17 @@ use http::header::AUTHORIZATION;
 use dav_server::{DavHandler, DavMethodSet, fakels::FakeLs, localfs::LocalFs};
 use http::{Request, Response, Uri};
 use http_body_util::BodyExt;
-use ocm_types::share::{WebDavPermissions, WebDavProperties};
+use ocm_types::{
+    common::ShareType,
+    share::{WebDavPermissions, WebDavProperties},
+};
 use opencloudmesh::drivers::shares::ProviderId;
 use tower::Service;
 
-use crate::{protocols::Protocol, resources::{fs::FsResource, Resource}};
-
+use crate::{
+    protocols::Protocol,
+    resources::{Resource, fs::FsResource},
+};
 
 #[derive(Clone)]
 pub struct Webdav<R> {
@@ -45,10 +50,9 @@ impl Protocol for Webdav<FsResource> {
         resource: &FsResource,
         provider_id: &ProviderId,
     ) -> Result<ocm_types::share::Protocol, &'static str> {
-        let fs = match resource.resource_type() {
-            "file" => LocalFs::new_file(resource.uri(), false),
-            "folder" => LocalFs::new(resource.uri(), false, false, false),
-            _ => Err("Unsupported Resource Type")?,
+        let fs = match resource {
+            FsResource::File(_) => LocalFs::new_file(resource.uri(), false),
+            FsResource::Dir(_) => LocalFs::new(resource.uri(), false, false, false),
         };
 
         let dav_server = DavHandler::builder()
@@ -78,6 +82,16 @@ impl Protocol for Webdav<FsResource> {
             webdav: Some(webdav_properties),
             ..Default::default()
         })
+    }
+
+    fn resource_type(&self) -> ocm_types::discovery::Resource {
+        ocm_types::discovery::Resource {
+            name: Self::ResourceType::RESOURCE_TYPE.to_owned(),
+            share_types: vec![ShareType::User],
+            protocols: HashMap::from_iter(
+                vec![("webdav".to_string(), self.endpoint.to_string())],
+            ),
+        }
     }
 }
 

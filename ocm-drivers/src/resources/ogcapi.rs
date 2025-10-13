@@ -37,16 +37,16 @@ impl<C: HttpClient + Clone + Send + Sync> ResourceRepo for OgcApi<C> {
                     .into_iter()
                     .find(|c| c.id == resource_id)
                     .ok_or(super::ResourceError::NotFound)?;
-                let mut uri = collection
-                    .links
-                    .get_base_url()
-                    .ok_or(super::ResourceError::InvalidResource(
-                        "Missing Base Url".to_string(),
-                    ))?;
-                    // drop query of base path
+                let mut uri = collection.links.get_base_url().ok_or(
+                    super::ResourceError::InvalidResource("Missing Base Url".to_string()),
+                )?;
+                // drop query of base path
                 uri.set_query(None);
 
-                Ok(CollectionResource { uri: uri.to_string(), collection })
+                Ok(CollectionResource {
+                    uri: uri.to_string(),
+                    collection,
+                })
             }
             Err(e) => Err(super::ResourceError::InvalidResource(format!(
                 "Failed to access OGCAPI: {e}"
@@ -62,6 +62,8 @@ pub struct CollectionResource {
 }
 
 impl Resource for CollectionResource {
+    const RESOURCE_TYPE: &str = "ogcapi";
+
     fn uri(&self) -> &str {
         &self.uri
     }
@@ -71,10 +73,5 @@ impl Resource for CollectionResource {
             .title
             .as_ref()
             .unwrap_or(&self.collection.id)
-    }
-
-    fn resource_type(&self) -> &str {
-        // FIXME decide for name
-        "map"
     }
 }

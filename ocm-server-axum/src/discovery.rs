@@ -1,10 +1,6 @@
-use std::collections::HashMap;
-
 use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
-use ocm_types::{
-    common::ShareType,
-    discovery::{Capability, Criterium, Discovery, PublicKey, Resource},
-};
+use ocm_drivers::protocols::Protocol;
+use ocm_types::discovery::{Capability, Criterium, Discovery, PublicKey, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
 
@@ -15,6 +11,7 @@ pub struct AppState {
     scheme: &'static str,
     require_signature: bool,
     public_key: Option<String>,
+    resource_types: Vec<Resource>,
 }
 
 /// Following RFC 8615, this endpoint returns the properties and
@@ -26,7 +23,11 @@ pub struct AppState {
 /// served at the OCM Server's root FQDN, e.g. as in
 /// `https://my-cloud-storage.org/.well-known/ocm`. See [OCM API Discovery](https://github.com/cs3org/OCM-API/blob/develop/IETF-RFC.md#ocm-api-discovery)
 /// for more details.
-pub async fn discovery(scheme: &'static str, require_signature: bool) -> Router {
+pub async fn discovery(
+    scheme: &'static str,
+    require_signature: bool,
+    protocol: &impl Protocol,
+) -> Router {
     let public_key = if require_signature {
         Some(
             key_provider::get_or_create_secret_key()
@@ -50,6 +51,7 @@ pub async fn discovery(scheme: &'static str, require_signature: bool) -> Router 
             scheme,
             require_signature,
             public_key,
+            resource_types: vec![protocol.resource_type()],
         })
 }
 
@@ -65,13 +67,7 @@ pub async fn handler(
         end_point: format!("{scheme}://{fqdn}"),
         // resources as provided by nextcloud
         // TODO derive from available ResourceRepos and Protocols
-        resource_types: vec![Resource {
-            name: "file".to_string(),
-            share_types: vec![ShareType::User, ShareType::Group],
-            protocols: HashMap::from_iter(
-                vec![("webdav".to_string(), "/dav".to_string())].into_iter(),
-            ),
-        }],
+        resource_types: state.resource_types,
         capabilities: Some(vec![Capability::ProtocolObject]),
         criteria: if require_signature {
             Some(vec![Criterium::HttpRequestSignatures])

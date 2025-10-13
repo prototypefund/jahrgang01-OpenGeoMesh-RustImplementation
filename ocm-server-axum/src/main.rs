@@ -103,10 +103,10 @@ async fn main() {
     let allow_http_fallback = true;
     // TODO this should be taken from some config
     // This needs to be false for nextcloud
-    let require_signature = false;
+    let require_signature = true;
 
     let app = Router::new()
-        .merge(discovery(scheme, require_signature).await)
+        .merge(discovery(scheme, require_signature, &protocol).await)
         .merge(receiving_server(
             received_shares.clone(),
             users.clone(),

@@ -5,6 +5,7 @@ use ocm_types::error::Error;
 pub mod ogcapi;
 
 pub trait ResourceRepo: Clone + Send + Sync {
+
     type Item: Resource + Send;
 
     fn get_resource(
@@ -68,13 +69,14 @@ impl From<std::io::Error> for ResourceError {
 /// the piece of data or interaction to which access is being granted, including but not
 /// limited to: a file or folder, a video call, a contact, a printer queue, etc.
 pub trait Resource: Clone {
+    const RESOURCE_TYPE: &str;
+
     fn uri(&self) -> &str;
     /// Display Name of this resource e.g. "Examplefolder"
     fn name(&self) -> &str;
-    /// A supported resource type (file, folder, calendar, contact, ...)
-    // FIXME is this an attribute of a resource, a resource repo or a protocol??
-    // apparently "file" is used equivalent to "webdav" ??
-    fn resource_type(&self) -> &str;
+    fn resource_type(&self) -> &str {
+        Self::RESOURCE_TYPE
+    }
 }
 
 pub mod fs {
@@ -142,6 +144,8 @@ pub mod fs {
     }
 
     impl Resource for FsResource {
+        const RESOURCE_TYPE: &str = "file";
+
         fn uri(&self) -> &str {
             match self {
                 // FIXME this will fail on some paths!
@@ -163,13 +167,6 @@ pub mod fs {
             .unwrap()
             .to_str()
             .unwrap()
-        }
-
-        fn resource_type(&self) -> &str {
-            match self {
-                FsResource::File(_) => "file",
-                FsResource::Dir(_) => "folder",
-            }
         }
     }
 }

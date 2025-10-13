@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["htpasswd-users", "ogcapi", "tracing"]
+default = ["htpasswd-users", "webdav", "tracing"]
 unix-users = ["ocm-drivers/unix-users"]
 htpasswd-users = ["ocm-drivers/htpasswd-users", "dep:htpasswd-verify", "dep:base64"]
 tracing = ["axum/tracing", "dep:tower-http", "tower-http/trace", "dep:tracing", "dep:tracing-subscriber", "tower_allowed_hosts/tracing"]
