@@ -18,14 +18,13 @@ use ocm_server_axum::http_client::ReqwestClient;
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
-use std::io::read_to_string;
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
 #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
 use opencloudmesh::drivers::users::InMemoryUserRepo;
 use ocm_server_axum::{
-    api::user_api, discovery::discovery, notifications::notifications, shares::receiving_server,
+    api::user_api, auth::HtpasswdLayer, discovery::discovery, notifications::notifications, shares::receiving_server
 };
 use opencloudmesh::drivers::shares::InMemoryShareRepo;
 use tower::ServiceBuilder;
@@ -97,6 +96,7 @@ async fn main() {
     let layer = ServiceBuilder::new()
         .layer(handle_error_layer)
         .layer(allowed_hosts_layer);
+
     // TODO this should be set in config and default to https
     let scheme = "http";
     // if http may be used in discovery. Should only be allowed for testing!
@@ -118,15 +118,13 @@ async fn main() {
     let app = app.nest(
         "/sharing/",
         user_api(
-            &read_to_string(File::open(htpasswd_path).expect("htpasswd file not found"))
-                .expect("failed to read htpasswd file"),
             sent_shares,
             received_shares,
             resource_repo,
             protocol.clone(),
             allow_http_fallback,
             scheme,
-        ),
+        ).layer(HtpasswdLayer::new(htpasswd_path)),
     );
 
     #[cfg(feature = "webdav")]

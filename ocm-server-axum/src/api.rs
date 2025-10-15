@@ -1,15 +1,12 @@
-use std::sync::Arc;
-
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
-use htpasswd_verify::Htpasswd;
 use http::{HeaderValue, StatusCode, Uri};
-use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_drivers::protocols::Protocol;
+use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
 use opencloudmesh::{
     discovery::discover,
@@ -24,7 +21,7 @@ use serde_json::json;
 use tower_allowed_hosts::Host;
 use uuid::Uuid;
 
-use crate::{auth, http_client::ReqwestClient};
+use crate::http_client::ReqwestClient;
 
 const OUTBOX_ROUTE: &str = "/sent-shares";
 
@@ -45,7 +42,6 @@ where
 }
 
 pub fn user_api<S, RT, R, P>(
-    htpasswd_data: &str,
     sent_shares: S,
     received_shares: S,
     resource_repo: R,
@@ -68,8 +64,6 @@ where
         scheme: scheme.to_string(),
     };
 
-    let htpasswd_verify = Arc::new(Htpasswd::new_owned(htpasswd_data));
-
     Router::new()
         .route("/received-shares", get(list_received_shares))
         .route(OUTBOX_ROUTE, get(list_sent_shares).post(send_share))
@@ -78,10 +72,6 @@ where
             delete(delete_sent_share),
         )
         .with_state(state)
-        .layer(axum::middleware::from_fn_with_state(
-            htpasswd_verify,
-            auth::htpasswd_basic_auth,
-        ))
 }
 
 async fn list_received_shares<S, RT, R, P>(
