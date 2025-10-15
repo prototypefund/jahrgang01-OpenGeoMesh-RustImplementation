@@ -1,32 +1,33 @@
 use axum::{Router, error_handling::HandleErrorLayer};
 use http::StatusCode;
 
-#[cfg(feature = "webdav")]
-use ocm_drivers::resources::fs::Fs;
+use ocm_drivers::protocols::Protocol;
+#[cfg(feature = "ogcapi")]
+use ocm_drivers::protocols::opengeomesh::OpenGeoMesh;
 #[cfg(feature = "webdav")]
 use ocm_drivers::protocols::webdav::Webdav;
 #[cfg(feature = "webdav")]
-use std::env::home_dir;
-use ocm_drivers::protocols::Protocol;
+use ocm_drivers::resources::fs::Fs;
 #[cfg(feature = "ogcapi")]
 use ocm_drivers::resources::ogcapi::OgcApi;
-#[cfg(feature = "ogcapi")]
-use ocm_drivers::protocols::opengeomesh::OpenGeoMesh;
-#[cfg(feature = "ogcapi")]
-use ocm_server_axum::http_client::ReqwestClient;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
+#[cfg(feature = "ogcapi")]
+use ocm_server_axum::http_client::ReqwestClient;
+#[cfg(feature = "webdav")]
+use std::env::home_dir;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
-#[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
-use opencloudmesh::drivers::users::InMemoryUserRepo;
 use ocm_server_axum::{
-    api::user_api, auth::HtpasswdLayer, discovery::discovery, notifications::notifications, shares::receiving_server
+    api::user_api, auth::HtpasswdLayer, discovery::discovery, notifications::notifications,
+    shares::receiving_server,
 };
 use opencloudmesh::drivers::shares::InMemoryShareRepo;
+#[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
+use opencloudmesh::drivers::users::InMemoryUserRepo;
 use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
@@ -68,13 +69,16 @@ async fn main() {
     let resource_repo = Fs::new(home_dir().unwrap());
     #[cfg(feature = "webdav")]
     let protocol = Webdav::new("/dav".parse().unwrap());
-   
+
     #[cfg(feature = "ogcapi")]
     // set rustls default crypto provider to avoid conflicts between request and axum_reverse_proxy
     let _ = rustls::crypto::ring::default_provider().install_default();
-    
+
     #[cfg(feature = "ogcapi")]
-    let resource_repo = OgcApi::new(ReqwestClient, "https://demo.pygeoapi.io/stable/".parse().unwrap());
+    let resource_repo = OgcApi::new(
+        ReqwestClient,
+        "https://demo.pygeoapi.io/stable/".parse().unwrap(),
+    );
 
     #[cfg(feature = "ogcapi")]
     let protocol = OpenGeoMesh::new("/ogm".parse().unwrap());
@@ -112,25 +116,34 @@ async fn main() {
             users.clone(),
             require_signature,
         ))
-        .merge(notifications(sent_shares.clone(), received_shares.clone(), require_signature));
+        .merge(notifications(
+            sent_shares.clone(),
+            received_shares.clone(),
+            require_signature,
+        ));
 
+    #[cfg(feature = "htpasswd-users")]
+    let htpasswd_layer = HtpasswdLayer::new(htpasswd_path);
     #[cfg(feature = "htpasswd-users")]
     let app = app.nest(
         "/sharing/",
         user_api(
             sent_shares,
-            received_shares,
+            received_shares.clone(),
             resource_repo,
             protocol.clone(),
             allow_http_fallback,
             scheme,
-        ).layer(HtpasswdLayer::new(htpasswd_path)),
+        )
+        .layer(htpasswd_layer.clone()),
     );
 
     #[cfg(feature = "webdav")]
     let app = app.nest_service("/dav/", protocol);
     #[cfg(feature = "ogcapi")]
     let app = app.nest_service("/ogm/", protocol);
+    #[cfg(all(feature = "ogcapi", feature = "htpasswd-users"))]
+    let app = app.nest_service("/sharing/ogc/", ocm_server_axum::api::ogcapi(received_shares).layer(htpasswd_layer));
 
     let app = app.layer(layer);
 

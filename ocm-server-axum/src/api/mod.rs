@@ -1,3 +1,8 @@
+mod ogcapi;
+
+pub use ogcapi::ogcapi;
+
+
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
