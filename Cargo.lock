@@ -1660,6 +1660,7 @@ dependencies = [
  "httpsig-hyper",
  "ocm-drivers",
  "ocm-types",
+ "ogcapi-proxy",
  "ogcapi-types",
  "opencloudmesh",
  "reqwest",

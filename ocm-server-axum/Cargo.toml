@@ -9,7 +9,7 @@ unix-users = ["ocm-drivers/unix-users"]
 htpasswd-users = ["ocm-drivers/htpasswd-users", "dep:htpasswd-verify", "dep:base64"]
 tracing = ["axum/tracing", "dep:tower-http", "tower-http/trace", "dep:tracing", "dep:tracing-subscriber", "tower_allowed_hosts/tracing"]
 webdav = ["ocm-drivers/webdav"]
-ogcapi = ["ocm-drivers/ogcapi", "dep:rustls", "dep:ogcapi-types"]
+ogcapi = ["ocm-drivers/ogcapi", "dep:rustls", "dep:ogcapi-types", "dep:ogcapi-proxy"]
 nextcloud-hacks = ["ocm-drivers/nextcloud-hacks"]
 
 [dependencies]
@@ -39,3 +39,4 @@ uuid = { version = "1.18.0", features = ["v4"] }
 
 rustls = { version = "0.23.32", optional = true }
 ogcapi-types = { version = "0.3.0", optional = true }
+ogcapi-proxy = { path = "../../ogcapi-proxy", optional = true }

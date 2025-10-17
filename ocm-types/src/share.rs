@@ -82,6 +82,11 @@ impl<T: Into<String>> From<T> for SendingServer {
         Self(value.into())
     }
 }
+impl AsRef<str> for SendingServer {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
 
 /// JSON object with specific options for each protocol.
 ///
