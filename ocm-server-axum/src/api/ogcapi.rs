@@ -1,26 +1,44 @@
+use std::{
+    convert::Infallible,
+    pin::Pin,
+    task::{Context, Poll},
+};
+
 use axum::{
-    Extension, Json, Router,
-    extract::{OriginalUri, Path, Request, State},
-    response::IntoResponse,
+    Extension, Json, RequestExt, Router,
+    extract::{OriginalUri, Request, State},
+    response::{IntoResponse, Response},
     routing::get,
 };
 use http::{StatusCode, Uri};
-use ocm_types::error::{Error, ValidationError};
+use ocm_types::{
+    error::{Error, ValidationError},
+    share::NewShare,
+};
 use ogcapi_proxy::CollectionProxy;
-use ogcapi_types::common::{link_rel::{ITEMS, SELF}, media_type::{GEO_JSON, JSON}, Collection, Collections, Link};
+use ogcapi_types::common::{
+    Collection, Collections, Link,
+    link_rel::{ITEMS, SELF},
+    media_type::{GEO_JSON, JSON},
+};
 use opencloudmesh::{
     discovery::discover,
     drivers::{shares::ShareRepo, users::User},
 };
+use tower::Service;
 use tower_allowed_hosts::Host;
 
 use crate::http_client::ReqwestClient;
 
 pub fn ogcapi<R: ShareRepo + 'static>(received_shares: R) -> Router {
+    let collection_service = OgcApiCollection {
+        received_shares: received_shares.clone(),
+    };
+
     Router::new()
         .route("/collections", get(get_collections::<R>))
-        .route("/collections/{collection_id}", get(get_collection::<R>))
         .with_state(received_shares)
+        .nest_service("/collections/", collection_service)
 }
 
 async fn get_collections<R>(
@@ -47,7 +65,8 @@ where
                 .contains_key("opengeomesh")
             {
                 // FIXME nicer collection_ids
-                let collection_id = format!("{}@{}", share.provider_id, share.sending_server().as_ref());
+                let collection_id =
+                    format!("{}@{}", share.provider_id, share.sending_server().as_ref());
                 Some(Collection {
                     id: collection_id.clone(),
                     title: Some(share.name.to_owned()),
@@ -62,7 +81,9 @@ where
                             length: None,
                         },
                         Link {
-                            href: format!("{scheme}://{ocm_server_address}{path}/{collection_id}/items"),
+                            href: format!(
+                                "{scheme}://{ocm_server_address}{path}/{collection_id}/items"
+                            ),
                             rel: ITEMS.to_owned(),
                             r#type: Some(GEO_JSON.to_owned()),
                             hreflang: None,
@@ -91,93 +112,133 @@ where
     Json(collections)
 }
 
-// FIXME this must be refactored to a service or layer
-// to support sub-paths like /collections/{id}/items
-async fn get_collection<R>( 
-    State(received_shares): State<R>,
-    Extension(user): Extension<User>,
-    Extension(Host(ocm_server_address)): Extension<Host>,
-    Path(collection_id): Path<String>,
-    req: Request,
-) -> Result<impl IntoResponse, impl IntoResponse>
-where
-    R: ShareRepo,
-{
-    let Some((provider_id, sending_server_uri)) = collection_id.rsplit_once('@') else {
-        return Err((
-            StatusCode::NOT_ACCEPTABLE,
-            Json(Error {
-                message: "INVALID_COLLECTION_ID".to_string(),
-                validation_errors: vec![ValidationError {
-                    name: None,
-                    message: Some(
-                        "collection ids should be <providerid>@<sending-server>".to_string(),
-                    ),
-                }],
-            }),
-        )
-            .into_response());
-    };
+#[derive(Clone)]
+struct OgcApiCollection<R: ShareRepo + 'static> {
+    received_shares: R,
+}
 
-    let share = received_shares
-        .get(sending_server_uri.into(), provider_id)
-        .await
-        .map_err(|e| (e.status_code(), Json(Error::from(e))).into_response())?;
+impl<R: ShareRepo> Service<Request> for OgcApiCollection<R> {
+    type Response = Response;
 
-    let recipient = format!("{}@{ocm_server_address}", user.id)
-        .try_into()
-        .unwrap();
-    if share.share_with != recipient {
-        return Err((
-            StatusCode::NOT_FOUND,
-            Json(Error {
-                message: "SHARE_NOT_FOUND".to_string(),
-                validation_errors: vec![],
-            }),
-        )
-            .into_response());
+    type Error = Infallible;
+
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
     }
 
-    let protocol_uri: Uri = share.protocol.additional_protocols.get("opengeomesh").ok_or(
-        (
-            StatusCode::BAD_REQUEST,
-            Json(Error {
-                message: "ACCESS_UNSUPPORTED".to_string(),
-                validation_errors: vec![ValidationError {
+    fn call(&mut self, mut req: Request) -> Self::Future {
+        let this = self.clone();
+
+        Box::pin(async move {
+            let Extension(user) = req
+                .extract_parts::<Extension<User>>()
+                .await
+                .expect("This Service requires an authenticated user");
+
+            let Extension(Host(ocm_server_address)) = req
+                .extract_parts::<Extension<Host>>()
+                .await
+                .expect("This Service requires the Hostname of this Server");
+
+            let collection_id = req.uri().path().split('/').nth(1).unwrap();
+
+            let Some((provider_id, sending_server_uri)) = collection_id.rsplit_once('@') else {
+                return Ok((
+                    StatusCode::NOT_ACCEPTABLE,
+                    Json(Error {
+                        message: "INVALID_COLLECTION_ID".to_string(),
+                        validation_errors: vec![ValidationError {
+                            name: None,
+                            message: Some(
+                                "collection ids should be <providerid>@<sending-server>"
+                                    .to_string(),
+                            ),
+                        }],
+                    }),
+                )
+                    .into_response());
+            };
+
+            let share = match this
+                .received_shares
+                .get(sending_server_uri.into(), provider_id)
+                .await
+            {
+                Ok(s) => s,
+                Err(e) => return Ok((e.status_code(), Json(Error::from(e))).into_response()),
+            };
+
+            let recipient = format!("{}@{ocm_server_address}", user.id)
+                .try_into()
+                .unwrap();
+            if share.share_with != recipient {
+                return Ok((
+                    StatusCode::NOT_FOUND,
+                    Json(Error {
+                        message: "SHARE_NOT_FOUND".to_string(),
+                        validation_errors: vec![],
+                    }),
+                )
+                    .into_response());
+            }
+
+            let collection_proxy = match get_collection_proxy(collection_id, &share).await {
+                Ok(c) => c,
+                Err(e) => return Ok(e),
+            };
+
+            collection_proxy.handle_request(req).await
+        })
+    }
+}
+
+async fn get_collection_proxy(
+    collection_id: &str,
+    share: &NewShare,
+) -> Result<CollectionProxy, Response> {
+    let protocol_uri: Uri = get_protocol_uri(share, "opengeomesh")
+        .ok_or(
+            (
+                StatusCode::BAD_REQUEST,
+                Json(Error {
+                    message: "MISSING_SHARE_URI".to_string(),
+                    validation_errors: vec![ValidationError {
                     name: None,
-                    message: Some("Share was found but can't be accessed via OGC API".to_string())
+                    message: Some(
+                        "Share was found but doesn't provide a uri to access it via opengeomesh"
+                            .to_string(),
+                    ),
                 }],
-            })
-        ).into_response()
-    )?.get("uri").ok_or(
-        (
-            StatusCode::BAD_GATEWAY,
-            Json(Error {
-                message: "MISSING_SHARE_URI".to_string(),
-                validation_errors: vec![ValidationError {
-                    name: None,
-                    message: Some("Share was found but can't be accessed as no URI for access was provided".to_string())
-                }],
-            })
-        ).into_response()
-    )?.as_str().unwrap().parse().map_err(|e: http::uri::InvalidUri|
-        (
-            StatusCode::BAD_GATEWAY,
-            Json(Error {
-                message: "INVALID_SHARE_URI".to_string(),
-                validation_errors: vec![ValidationError {
-                    name: None,
-                    message: Some(e.to_string())
-                }],
-            })
-        ).into_response()
-    )?;
+                }),
+            )
+                .into_response(),
+        )?
+        .parse()
+        .map_err(|e: http::uri::InvalidUri| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(Error {
+                    message: "INVALID_SHARE_URI".to_string(),
+                    validation_errors: vec![ValidationError {
+                        name: None,
+                        message: Some(e.to_string()),
+                    }],
+                }),
+            )
+                .into_response()
+        })?;
 
     // FIXME store access details for received share to avoid this discovery step
     let collection_endpoint = if protocol_uri.scheme().is_none() {
-        let sending_server = discover(&ReqwestClient, &sending_server_uri.parse().unwrap(), true)
-            .await
-            .map_err(|e| (e.status_code(), Json(Error::from(e))).into_response())?;
+        let sending_server = discover(
+            &ReqwestClient,
+            &share.sending_server().as_ref().parse().unwrap(),
+            true,
+        )
+        .await
+        .map_err(|e| (e.status_code(), Json(Error::from(e))).into_response())?;
         let protocol_endpoint = sending_server
             .resource_types
             .iter()
@@ -218,9 +279,28 @@ where
     } else {
         protocol_uri.to_string()
     };
-
     let collection_proxy =
-        CollectionProxy::new(format!("/collections/{collection_id}"), collection_endpoint);
+        CollectionProxy::new(format!("/{collection_id}"), collection_endpoint);
+    dbg!(&collection_proxy);
+    Ok(collection_proxy)
+}
 
-    Ok(collection_proxy.handle_request(req).await)
+fn get_protocol_uri<'a>(share: &'a NewShare, protocol: &str) -> Option<&'a str> {
+    // Allow reading legacy protocol options for backward compatibility
+    #[allow(deprecated)]
+    if share.protocol.name == "multi" {
+        share
+            .protocol
+            .additional_protocols
+            .get(protocol)
+            .inspect(|p| {dbg!(p);})
+            .and_then(|protocol| protocol.get("uri"))
+            .and_then(|endpoint| endpoint.as_str())
+    } else if share.protocol.name == protocol
+        && let Some(ref options) = share.protocol.options
+    {
+        options.get("uri").and_then(|u| u.as_str())
+    } else {
+        None
+    }
 }

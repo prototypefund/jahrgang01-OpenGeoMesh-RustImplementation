@@ -86,7 +86,7 @@ impl Service<Request<axum_core::body::Body>> for OpenGeoMesh<CollectionResource>
 
     fn call(&mut self, req: Request<axum_core::body::Body>) -> Self::Future {
         // FIXME check token!!
-
+        // FIXME implement read-only shares
         self.collections.call(req)
     }
 }
