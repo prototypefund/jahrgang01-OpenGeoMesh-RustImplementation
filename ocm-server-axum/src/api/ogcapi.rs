@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use http::{StatusCode, Uri};
+use http::{header::{AUTHORIZATION, COOKIE, SET_COOKIE}, StatusCode, Uri};
 use ocm_types::{
     error::{Error, ValidationError},
     share::NewShare,
@@ -194,8 +194,15 @@ impl<R: ShareRepo> Service<Request> for OgcApiCollection<R> {
         Poll::Ready(Ok(()))
     }
 
-    fn call(&mut self, mut req: Request) -> Self::Future {
+    fn call(&mut self, req: Request) -> Self::Future {
         let this = self.clone();
+
+        // Drop sensitive headers
+        let (mut parts, body) = req.into_parts();
+        parts.headers.remove(AUTHORIZATION);
+        parts.headers.remove(COOKIE);
+        parts.headers.remove(SET_COOKIE);
+        let mut req = Request::from_parts(parts, body);
 
         Box::pin(async move {
             let Extension(user) = req
