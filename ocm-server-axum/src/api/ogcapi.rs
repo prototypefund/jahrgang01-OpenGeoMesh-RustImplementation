@@ -17,14 +17,13 @@ use ocm_types::{
 };
 use ogcapi_proxy::CollectionProxy;
 use ogcapi_types::common::{
-    Collection, Collections, Link,
-    link_rel::{ITEMS, SELF},
-    media_type::{GEO_JSON, JSON},
+    link_rel::{CONFORMANCE, DATA, ITEMS, SELF, SERVICE_DESC}, media_type::{GEO_JSON, JSON, OPEN_API_JSON}, Collection, Collections, Link
 };
 use opencloudmesh::{
     discovery::discover,
     drivers::{shares::ShareRepo, users::User},
 };
+use serde_json::json;
 use tower::Service;
 use tower_allowed_hosts::Host;
 
@@ -36,9 +35,76 @@ pub fn ogcapi<R: ShareRepo + 'static>(received_shares: R) -> Router {
     };
 
     Router::new()
+        .route("/", get(get_root))
+        .route("/api", get(get_api::<R>))
+        // .route("/capabilies", get(get_capabilities))
         .route("/collections", get(get_collections::<R>))
         .with_state(received_shares)
         .nest_service("/collections/", collection_service)
+}
+
+async fn get_root(
+    OriginalUri(path): OriginalUri,
+    Extension(_): Extension<User>,
+    Extension(_): Extension<User>,
+    Extension(Host(ocm_server_address)): Extension<Host>,
+) -> impl IntoResponse {
+    // FIXME get scheme from config
+    let base_path = format!("http://{ocm_server_address}{path}");
+    Json(ogcapi_types::common::LandingPage {
+        title: Some("Some title".to_string()),
+        description: Some("description".to_string()),
+        attribution: Some("attribution".to_string()),
+        links: vec![
+            Link {
+                href: base_path.clone(),
+                rel: SELF.to_string(),
+                r#type: Some(JSON.to_string()),
+                hreflang: None,
+                title: Some("This document as JSON".to_string()),
+                length: None,
+            },
+            Link {
+                href: base_path.clone() + "collections",
+                rel: DATA.to_string(),
+                r#type: Some(JSON.to_string()),
+                hreflang: None,
+                title: Some("List of available collections".to_string()),
+                length: None,
+            },
+            Link {
+                href: base_path.clone() + "conformance",
+                rel: CONFORMANCE.to_string(),
+                r#type: Some(JSON.to_string()),
+                hreflang: None,
+                title: Some("Implemented OGC API conformance classes".to_string()),
+                length: None,
+            },
+            Link {
+                href: base_path + "api",
+                rel: SERVICE_DESC.to_string(),
+                r#type: Some(OPEN_API_JSON.to_string()),
+                hreflang: None,
+                title: Some("API description of this service".to_string()),
+                length: None,
+            },
+        ],
+        ..Default::default()
+    })
+}
+
+
+async fn get_api<R>(
+    State(_received_shares): State<R>,
+    OriginalUri(_path): OriginalUri,
+    Extension(_user): Extension<User>,
+    Extension(Host(_ocm_server_address)): Extension<Host>,
+) -> impl IntoResponse
+where
+    R: ShareRepo,
+{
+    // TODO construct OpenAPI Spec based on layers accessible to the authenticated user
+    Json(json!({}))
 }
 
 async fn get_collections<R>(
@@ -279,8 +345,7 @@ async fn get_collection_proxy(
     } else {
         protocol_uri.to_string()
     };
-    let collection_proxy =
-        CollectionProxy::new(format!("/{collection_id}"), collection_endpoint);
+    let collection_proxy = CollectionProxy::new(format!("/{collection_id}"), collection_endpoint);
     dbg!(&collection_proxy);
     Ok(collection_proxy)
 }
@@ -293,7 +358,9 @@ fn get_protocol_uri<'a>(share: &'a NewShare, protocol: &str) -> Option<&'a str> 
             .protocol
             .additional_protocols
             .get(protocol)
-            .inspect(|p| {dbg!(p);})
+            .inspect(|p| {
+                dbg!(p);
+            })
             .and_then(|protocol| protocol.get("uri"))
             .and_then(|endpoint| endpoint.as_str())
     } else if share.protocol.name == protocol
