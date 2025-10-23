@@ -1,0 +1,187 @@
+mod send_share;
+mod receive_share;
+
+pub use send_share::*;
+pub use receive_share::*;
+
+
+/// Uri for sending or receiving shares
+pub const SHARE_ENDPOINT: &str = "/shares";
+
+#[cfg(test)]
+mod tests {
+    use http::Uri;
+    use ocm_types::{discovery::{Capability, Criterium, Discovery}, share::{NewShare, WebDavPermissions}};
+    use serde::Serialize;
+
+    use crate::{common::HttpClient, drivers::{
+        resources::Resource, shares::{InMemorySentShareRepo, InMemoryShareRepo, SentShareRepo, ShareRepo}, users::{InMemoryUserRepo, User, UserRepo}
+    }};
+
+    use super::*;
+
+    struct TestClient<U: UserRepo, R: ShareRepo, S: SentShareRepo> {
+        pub users: U,
+        pub received_shares: R,
+        pub sent_shares: S,
+    }
+
+    impl TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemorySentShareRepo<TestResource>> {
+        fn new() -> Self {
+            Self {
+                users: InMemoryUserRepo::default(),
+                received_shares: InMemoryShareRepo::default(),
+                sent_shares: InMemorySentShareRepo::default(),
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Default, PartialEq, PartialOrd, Serialize)]
+    struct TestResource();
+
+    impl Resource for TestResource {
+        const RESOURCE_TYPE: &str = "test-resource";
+
+        fn uri(&self) -> &str {
+            "example.org/test-resource"
+        }
+
+        fn name(&self) -> &str {
+            "TestResource"
+        }
+    }
+
+    impl HttpClient
+        for TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemorySentShareRepo<TestResource>>
+    {
+        async fn get(&self, _url: &Uri) -> Result<String, String> {
+            println!("Sharing tests should not require discovery");
+            Err("NOT_FOUND".to_string())
+        }
+
+        async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
+            match url.to_string().as_str() {
+                "https://test-receiver.example.org/shares" => receive_share(
+                    &self.received_shares,
+                    &self.users,
+                    "test-receiver.example.org",
+                    serde_json::from_value(body).unwrap(),
+                    vec![Criterium::HttpRequestSignatures],
+                    Some("test-provider.example.org".into()),
+                )
+                .await
+                .map(|ok| serde_json::to_string(&ok).unwrap())
+                .map_err(|err| serde_json::to_string(&err).unwrap()),
+                _ => Err("NOT_FOUND".to_string()),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn send_receive_share_with_endpoint_scheme() {
+        let discovery = Discovery {
+            enabled: true,
+            api_version: "1.2.0".to_string(),
+            end_point: "https://test-receiver.example.org".to_string(),
+            provider: Some("Test Receiver".to_string()),
+            capabilities: Some(vec![Capability::ProtocolObject]),
+            ..Default::default()
+        };
+        let http_client = TestClient::new();
+        send_receive_share(http_client, &discovery).await;
+    }
+
+    #[tokio::test]
+    async fn send_receive_share_without_endpoint_scheme() {
+        let discovery = Discovery {
+            enabled: true,
+            api_version: "1.2.0".to_string(),
+            end_point: "test-receiver.example.org".to_string(),
+            provider: Some("Test Receiver".to_string()),
+            capabilities: Some(vec![Capability::ProtocolObject]),
+            ..Default::default()
+        };
+        let http_client = TestClient::new();
+        send_receive_share(http_client, &discovery).await;
+    }
+
+    async fn send_receive_share(
+        http_client: TestClient<
+            InMemoryUserRepo,
+            InMemoryShareRepo,
+            InMemorySentShareRepo<TestResource>,
+        >,
+        receiving_server: &Discovery,
+    ) {
+        let new_share = NewShare {
+            share_with: "recipient@test-receiver.example.org".try_into().unwrap(),
+            name: "Test Share".to_string(),
+            description: None,
+            provider_id: "test".to_string(),
+            owner: "owner@test-provider.example.org".try_into().unwrap(),
+            sender: "owner@test-provider.example.org".try_into().unwrap(),
+            owner_display_name: None,
+            sender_display_name: None,
+            share_type: ocm_types::common::ShareType::User,
+            resource_type: "file".to_string(),
+            expiration: None,
+            code: Some("asdf".to_string()),
+            protocol: ocm_types::share::Protocol {
+                name: "multi".to_string(),
+                webdav: Some(ocm_types::share::WebDavProperties {
+                    uri: "example.org/".to_string(),
+                    shared_secret: Some("password".to_string()),
+                    permissions: vec![WebDavPermissions::Read],
+                    requirements: vec![],
+                }),
+                ..Default::default()
+            },
+        };
+
+        // check if share for non-existing recipient is rejected
+        send_share(
+            &http_client,
+            &http_client.sent_shares,
+            receiving_server,
+            new_share.clone(),
+            TestResource(),
+        )
+        .await
+        .expect_err("Share to non-existing recipient should be rejected");
+
+        http_client
+            .users
+            .insert(User {
+                id: "recipient".to_string(),
+                name: "Receiving Party".to_string(),
+            })
+            .await
+            .unwrap();
+        // check if share for recipient is successfully created
+        send_share(
+            &http_client,
+            &http_client.sent_shares,
+            receiving_server,
+            new_share.clone(),
+            TestResource(),
+        )
+        .await
+        .expect("Share should have been created");
+
+        // check if sent share is stored
+        let sent_share = http_client
+            .sent_shares
+            .get(&new_share.provider_id)
+            .await
+            .expect("Sent share was not stored");
+        assert_eq!((new_share.clone(), TestResource()), sent_share);
+
+        // check if received share is stored
+        let received_share = http_client
+            .received_shares
+            .get("test-provider.example.org".into(), &new_share.provider_id)
+            .await
+            .expect("Received share was not stored");
+        assert_eq!(new_share, received_share);
+    }
+}

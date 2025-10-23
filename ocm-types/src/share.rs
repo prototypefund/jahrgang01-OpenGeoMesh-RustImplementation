@@ -100,14 +100,14 @@ impl AsRef<str> for SendingServer {
 /// # Single Protocol Legacy
 /// ```
 /// use ocm_types::share::Protocol;
-/// use std::collections::HashMap;
+/// use serde_json::Map;
 /// use serde_json::Value;
 /// use serde_json::json;
 ///
 /// #[allow(deprecated)]
 /// let single_protocol_legacy = Protocol{
 ///     name: "webdav".to_string(),
-///     options: Some(HashMap::from_iter(vec![
+///     options: Some(Map::from_iter(vec![
 ///         ("sharedSecret".to_string(), Value::String("hfiuhworzwnur98d3wjiwhr".to_string())),
 ///         ("permissions".to_string(), Value::String("some permissions scheme".to_string())),
 ///     ].into_iter())),

@@ -57,6 +57,12 @@ pub struct InMemorySentShareRepo<R: Resource> {
     map: Arc<Mutex<HashMap<String, (NewShare, R)>>>,
 }
 
+impl<R> InMemorySentShareRepo<R> where R: Resource {
+    pub fn new() -> Self {
+        Self { map: Arc::new(Mutex::new(HashMap::new())) }
+    }
+}
+
 impl<R: Resource> SentShareRepo for InMemorySentShareRepo<R> {
     type ResourceType = R;
 

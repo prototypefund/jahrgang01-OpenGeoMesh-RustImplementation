@@ -3,12 +3,12 @@ use std::{env, process::exit};
 
 use http::Uri;
 use ocm_drivers::resources::fs::{Fs, FsResource};
-use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::OcmAddress;
 use ocm_types::share::{NewShare, WebDavPermissions};
 use opencloudmesh::discovery::discover;
-use opencloudmesh::drivers::shares::InMemoryShareRepo;
+use opencloudmesh::drivers::shares::InMemorySentShareRepo;
+use opencloudmesh::drivers::resources::{Resource, ResourceRepo};
 use opencloudmesh::share::send_share;
 
 #[tokio::main]
@@ -52,7 +52,7 @@ async fn main() {
         code: Some("asdf".to_string()),
         protocol: ocm_types::share::Protocol {
             name: "multi".to_string(),
-            webdav: Some(dummy_resource_to_webdav(resource)),
+            webdav: Some(dummy_resource_to_webdav(&resource)),
             ..Default::default()
         },
     };
@@ -66,15 +66,16 @@ async fn main() {
     .expect("Discovery failed!");
     let share_response = send_share(
         &ReqwestClient,
-        &InMemoryShareRepo::default(),
+        &InMemorySentShareRepo::<FsResource>::new(),
         &receiving_server,
         new_share,
+        resource
     )
     .await;
     println!("{share_response:#?}");
 }
 
-fn dummy_resource_to_webdav(resource: FsResource) -> ocm_types::share::WebDavProperties {
+fn dummy_resource_to_webdav(resource: &FsResource) -> ocm_types::share::WebDavProperties {
     ocm_types::share::WebDavProperties {
         uri: format!("https://fqdn/some-webdav/{}", resource.uri()),
         shared_secret: Some("password".to_string()),
