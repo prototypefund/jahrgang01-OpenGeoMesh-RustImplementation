@@ -10,14 +10,20 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use http::{header::{AUTHORIZATION, COOKIE, SET_COOKIE}, StatusCode, Uri};
+use http::{
+    HeaderValue, StatusCode, Uri,
+    header::{AUTHORIZATION, COOKIE, SET_COOKIE},
+};
+use ocm_drivers::protocols::opengeomesh::{OpenGeoMeshProperties, get_ogm_properties};
 use ocm_types::{
     error::{Error, ValidationError},
     share::NewShare,
 };
 use ogcapi_proxy::CollectionProxy;
 use ogcapi_types::common::{
-    link_rel::{CONFORMANCE, DATA, ITEMS, SELF, SERVICE_DESC}, media_type::{GEO_JSON, JSON, OPEN_API_JSON}, Collection, Collections, Link
+    Collection, Collections, Link,
+    link_rel::{CONFORMANCE, DATA, ITEMS, SELF, SERVICE_DESC},
+    media_type::{GEO_JSON, JSON, OPEN_API_JSON},
 };
 use opencloudmesh::{
     discovery::discover,
@@ -92,7 +98,6 @@ async fn get_root(
         ..Default::default()
     })
 }
-
 
 async fn get_api<R>(
     State(_received_shares): State<R>,
@@ -257,10 +262,34 @@ impl<R: ShareRepo> Service<Request> for OgcApiCollection<R> {
                     .into_response());
             }
 
-            let collection_proxy = match get_collection_proxy(collection_id, &share).await {
-                Ok(c) => c,
-                Err(e) => return Ok(e),
+            let protocol_properties = match get_ogm_properties(&share) {
+                Ok(p) => p,
+                Err(e) => {
+                    return Ok((
+                        StatusCode::NOT_FOUND,
+                        Json(Error {
+                            message: "INVALID_SHARE_PROTOCOL".to_string(),
+                            validation_errors: vec![ValidationError {
+                                name: None,
+                                message: Some(e.to_string()),
+                            }],
+                        }),
+                    )
+                        .into_response());
+                }
             };
+
+            let collection_proxy =
+                match get_collection_proxy(collection_id, &share, &protocol_properties).await {
+                    Ok(c) => c,
+                    Err(e) => return Ok(e),
+                };
+
+            let secret = protocol_properties.shared_secret;
+            req.headers_mut().insert(
+                AUTHORIZATION,
+                HeaderValue::try_from(format!("Bearer {secret}")).unwrap(),
+            );
 
             collection_proxy.handle_request(req).await
         })
@@ -270,38 +299,25 @@ impl<R: ShareRepo> Service<Request> for OgcApiCollection<R> {
 async fn get_collection_proxy(
     collection_id: &str,
     share: &NewShare,
+    protocol_properties: &OpenGeoMeshProperties,
 ) -> Result<CollectionProxy, Response> {
-    let protocol_uri: Uri = get_protocol_uri(share, "opengeomesh")
-        .ok_or(
-            (
-                StatusCode::BAD_REQUEST,
-                Json(Error {
-                    message: "MISSING_SHARE_URI".to_string(),
-                    validation_errors: vec![ValidationError {
-                    name: None,
-                    message: Some(
-                        "Share was found but doesn't provide a uri to access it via opengeomesh"
-                            .to_string(),
-                    ),
-                }],
-                }),
-            )
-                .into_response(),
-        )?
-        .parse()
-        .map_err(|e: http::uri::InvalidUri| {
-            (
-                StatusCode::BAD_GATEWAY,
-                Json(Error {
-                    message: "INVALID_SHARE_URI".to_string(),
-                    validation_errors: vec![ValidationError {
-                        name: None,
-                        message: Some(e.to_string()),
-                    }],
-                }),
-            )
-                .into_response()
-        })?;
+    let protocol_uri: Uri =
+        protocol_properties
+            .uri
+            .parse()
+            .map_err(|e: http::uri::InvalidUri| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    Json(Error {
+                        message: "INVALID_SHARE_URI".to_string(),
+                        validation_errors: vec![ValidationError {
+                            name: None,
+                            message: Some(e.to_string()),
+                        }],
+                    }),
+                )
+                    .into_response()
+            })?;
 
     // FIXME store access details for received share to avoid this discovery step
     let collection_endpoint = if protocol_uri.scheme().is_none() {
@@ -353,28 +369,5 @@ async fn get_collection_proxy(
         protocol_uri.to_string()
     };
     let collection_proxy = CollectionProxy::new(format!("/{collection_id}"), collection_endpoint);
-    dbg!(&collection_proxy);
     Ok(collection_proxy)
-}
-
-fn get_protocol_uri<'a>(share: &'a NewShare, protocol: &str) -> Option<&'a str> {
-    // Allow reading legacy protocol options for backward compatibility
-    #[allow(deprecated)]
-    if share.protocol.name == "multi" {
-        share
-            .protocol
-            .additional_protocols
-            .get(protocol)
-            .inspect(|p| {
-                dbg!(p);
-            })
-            .and_then(|protocol| protocol.get("uri"))
-            .and_then(|endpoint| endpoint.as_str())
-    } else if share.protocol.name == protocol
-        && let Some(ref options) = share.protocol.options
-    {
-        options.get("uri").and_then(|u| u.as_str())
-    } else {
-        None
-    }
 }

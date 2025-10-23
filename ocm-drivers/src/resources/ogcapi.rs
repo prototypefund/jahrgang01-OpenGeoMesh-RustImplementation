@@ -1,8 +1,7 @@
 use http::Uri;
 use ogcapi_types::common::{Collection, Collections, Linked};
-use opencloudmesh::common::HttpClient;
-
-use crate::resources::{Resource, ResourceRepo};
+use opencloudmesh::{common::HttpClient, drivers::resources::{Resource, ResourceError, ResourceRepo}};
+use serde::Serialize;
 
 #[derive(Debug, Clone)]
 pub struct OgcApi<C: HttpClient> {
@@ -22,23 +21,23 @@ impl<C: HttpClient> OgcApi<C> {
 impl<C: HttpClient + Clone + Send + Sync> ResourceRepo for OgcApi<C> {
     type Item = CollectionResource;
 
-    async fn get_resource(&self, resource_id: &str) -> Result<Self::Item, super::ResourceError> {
+    async fn get_resource(&self, resource_id: &str) -> Result<Self::Item, ResourceError> {
         // TODO this should be resolved from ogcapi root path
         let collection_uri = format!("{}/collections", self.endpoint).parse().map_err(
-            |e: http::uri::InvalidUri| super::ResourceError::InvalidResourceId(e.to_string()),
+            |e: http::uri::InvalidUri| ResourceError::InvalidResourceId(e.to_string()),
         )?;
         match self.http_client.get(&collection_uri).await {
             Ok(response) => {
                 dbg!(&response);
                 let collections: Collections = serde_json::from_str(&response)
-                    .map_err(|e| super::ResourceError::InvalidResource(e.to_string()))?;
+                    .map_err(|e| ResourceError::InvalidResource(e.to_string()))?;
                 let mut collection: Collection = collections
                     .collections
                     .into_iter()
                     .find(|c| c.id == resource_id)
-                    .ok_or(super::ResourceError::NotFound)?;
+                    .ok_or(ResourceError::NotFound)?;
                 let mut uri = collection.links.get_base_url().ok_or(
-                    super::ResourceError::InvalidResource("Missing Base Url".to_string()),
+                    ResourceError::InvalidResource("Missing Base Url".to_string()),
                 )?;
                 // drop query of base path
                 uri.set_query(None);
@@ -48,14 +47,14 @@ impl<C: HttpClient + Clone + Send + Sync> ResourceRepo for OgcApi<C> {
                     collection,
                 })
             }
-            Err(e) => Err(super::ResourceError::InvalidResource(format!(
+            Err(e) => Err(ResourceError::InvalidResource(format!(
                 "Failed to access OGCAPI: {e}"
             ))),
         }
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct CollectionResource {
     uri: String,
     collection: Collection,

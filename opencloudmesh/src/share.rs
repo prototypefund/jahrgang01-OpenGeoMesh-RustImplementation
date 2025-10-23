@@ -17,7 +17,8 @@ use serde::Serialize;
 use crate::{
     common::HttpClient,
     drivers::{
-        shares::{ShareRepo, ShareRepoError},
+        resources::Resource,
+        shares::{SentShareRepo, ShareRepo, ShareRepoError},
         users::{UserRepo, UserRepoError},
     },
 };
@@ -201,19 +202,17 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
 /// < 1.1.0
 ///
 /// On success the share is stored in the provided [ShareRepo]
-pub async fn send_share<S: ShareRepo>(
+pub async fn send_share<R: Resource, S: SentShareRepo<ResourceType = R>>(
     client: &impl HttpClient,
-    share_repo: &S,
+    sent_shares: &S,
     receiving_server: &Discovery,
     mut new_share: NewShare,
+    resource: R,
 ) -> Result<ShareCreationResponse, SendShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
 
-    // sending_server should always be the fqdn of this (sending) server
-    let sending_server = new_share.sending_server();
-
-    //     The next step is for the Sending Server to additionally discover:
+    // The next step is for the Sending Server to additionally discover:
 
     // * if the Receiving Server supports OCM
     // * if so, which version and with which optional functionality
@@ -256,7 +255,7 @@ pub async fn send_share<S: ShareRepo>(
     // * to the `/shares` path in the Receiving Server's OCM API
     // * using `application/json` as the `Content-Type` HTTP request header
     // * its request body containing a JSON document representing an object with the fields as described below
-    // FIXME check if http fallback is allowed or leave this to the HTTP Client?? 
+    // FIXME check if http fallback is allowed or leave this to the HTTP Client??
     // * using TLS
     // * using [httpsig](https://datatracker.ietf.org/doc/html/draft-cavage-http-signatures-12)
     let scheme = receiving_server_endpoint
@@ -284,7 +283,7 @@ pub async fn send_share<S: ShareRepo>(
         serde_json::from_str(&resp).map_err(|e| SendShareError::RequestError(e.to_string()))?;
 
     // store the created share
-    share_repo.insert(sending_server, new_share).await?;
+    sent_shares.insert(new_share, resource).await?;
 
     Ok(share_creation_response)
 }
@@ -410,29 +409,46 @@ mod tests {
     use ocm_types::{discovery::Discovery, share::WebDavPermissions};
 
     use crate::drivers::{
-        shares::InMemoryShareRepo,
+        shares::{InMemorySentShareRepo, InMemoryShareRepo},
         users::{InMemoryUserRepo, User},
     };
 
     use super::*;
 
-    struct TestClient<U: UserRepo, R: ShareRepo, S: ShareRepo> {
+    struct TestClient<U: UserRepo, R: ShareRepo, S: SentShareRepo> {
         pub users: U,
         pub received_shares: R,
         pub sent_shares: S,
     }
 
-    impl TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
+    impl TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemorySentShareRepo<TestResource>> {
         fn new() -> Self {
             Self {
                 users: InMemoryUserRepo::default(),
                 received_shares: InMemoryShareRepo::default(),
-                sent_shares: InMemoryShareRepo::default(),
+                sent_shares: InMemorySentShareRepo::default(),
             }
         }
     }
 
-    impl HttpClient for TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo> {
+    #[derive(Debug, Clone, Default, PartialEq, PartialOrd, Serialize)]
+    struct TestResource();
+
+    impl Resource for TestResource {
+        const RESOURCE_TYPE: &str = "test-resource";
+
+        fn uri(&self) -> &str {
+            "example.org/test-resource"
+        }
+
+        fn name(&self) -> &str {
+            "TestResource"
+        }
+    }
+
+    impl HttpClient
+        for TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemorySentShareRepo<TestResource>>
+    {
         async fn get(&self, _url: &Uri) -> Result<String, String> {
             println!("Sharing tests should not require discovery");
             Err("NOT_FOUND".to_string())
@@ -485,7 +501,11 @@ mod tests {
     }
 
     async fn send_receive_share(
-        http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemoryShareRepo>,
+        http_client: TestClient<
+            InMemoryUserRepo,
+            InMemoryShareRepo,
+            InMemorySentShareRepo<TestResource>,
+        >,
         receiving_server: &Discovery,
     ) {
         let new_share = NewShare {
@@ -519,6 +539,7 @@ mod tests {
             &http_client.sent_shares,
             receiving_server,
             new_share.clone(),
+            TestResource(),
         )
         .await
         .expect_err("Share to non-existing recipient should be rejected");
@@ -537,6 +558,7 @@ mod tests {
             &http_client.sent_shares,
             receiving_server,
             new_share.clone(),
+            TestResource(),
         )
         .await
         .expect("Share should have been created");
@@ -544,10 +566,10 @@ mod tests {
         // check if sent share is stored
         let sent_share = http_client
             .sent_shares
-            .get("test-provider.example.org".into(), &new_share.provider_id)
+            .get(&new_share.provider_id)
             .await
             .expect("Sent share was not stored");
-        assert_eq!(new_share, sent_share);
+        assert_eq!((new_share.clone(), TestResource()), sent_share);
 
         // check if received share is stored
         let received_share = http_client

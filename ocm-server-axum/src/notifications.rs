@@ -2,8 +2,8 @@ use axum::{Extension, Json, Router, extract::State, middleware::from_fn, routing
 use http::StatusCode;
 use ocm_types::{error::Error, notification::NewNotification, share::SendingServer};
 use opencloudmesh::{
-    drivers::shares::ShareRepo,
-    notifications::{NOTIFICATION_ENDPOINT, receive_notification},
+    drivers::shares::{SentShareRepo, ShareRepo},
+    notifications::{receive_notification, NOTIFICATION_ENDPOINT},
 };
 
 use crate::http_signatures::ocm_signature_validation_middleware;
@@ -11,13 +11,13 @@ use crate::http_signatures::ocm_signature_validation_middleware;
 use tracing::instrument;
 
 #[derive(Debug, Clone, Default)]
-pub struct AppState<S: ShareRepo> {
-    sent_shares: S,
+pub struct AppState<S: ShareRepo, SS: SentShareRepo> {
+    sent_shares: SS,
     received_shares: S,
 }
 
-pub fn notifications<S: ShareRepo + 'static>(
-    sent_shares: S,
+pub fn notifications<S: ShareRepo + 'static, SS: SentShareRepo + 'static>(
+    sent_shares: SS,
     received_shares: S,
     require_http_signatures: bool,
 ) -> Router {
@@ -38,8 +38,8 @@ pub fn notifications<S: ShareRepo + 'static>(
 }
 
 #[cfg_attr(feature = "tracing", instrument)]
-pub async fn handler<S: ShareRepo>(
-    State(state): State<AppState<S>>,
+pub async fn handler<S: ShareRepo, SS: SentShareRepo>(
+    State(state): State<AppState<S, SS>>,
     Extension(sending_server): Extension<SendingServer>,
     Json(new_notification): Json<NewNotification>,
 ) -> Result<(StatusCode, ()), (StatusCode, Json<Error>)> {

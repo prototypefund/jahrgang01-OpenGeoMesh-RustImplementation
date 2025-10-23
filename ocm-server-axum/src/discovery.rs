@@ -1,5 +1,4 @@
 use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
-use ocm_drivers::protocols::Protocol;
 use ocm_types::discovery::{Capability, Criterium, Discovery, PublicKey, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
@@ -26,7 +25,7 @@ pub struct AppState {
 pub async fn discovery(
     scheme: &'static str,
     require_signature: bool,
-    protocol: &impl Protocol,
+    resource_types: Vec<Resource>,
 ) -> Router {
     let public_key = if require_signature {
         Some(
@@ -51,7 +50,7 @@ pub async fn discovery(
             scheme,
             require_signature,
             public_key,
-            resource_types: vec![protocol.resource_type()],
+            resource_types,
         })
 }
 

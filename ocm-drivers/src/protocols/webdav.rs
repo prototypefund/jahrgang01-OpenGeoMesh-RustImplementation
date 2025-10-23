@@ -19,27 +19,37 @@ use ocm_types::{
     common::ShareType,
     share::{WebDavPermissions, WebDavProperties},
 };
-use opencloudmesh::drivers::shares::ProviderId;
+use opencloudmesh::drivers::{
+    resources::Resource,
+    shares::{ProviderId, SentShareRepo},
+};
 use tower::Service;
 
-use crate::{
-    protocols::Protocol,
-    resources::{Resource, fs::FsResource},
-};
+use crate::{protocols::Protocol, resources::fs::FsResource};
 
 #[derive(Clone)]
-pub struct Webdav<R> {
+pub struct Webdav<R, S>
+where
+    S: SentShareRepo,
+{
     endpoint: Uri,
+    sent_shares: S,
     share_servers: Arc<RwLock<HashMap<ProviderId, DavHandler>>>,
     res: PhantomData<R>,
 }
 
-impl Protocol for Webdav<FsResource> {
+impl<S> Protocol<S> for Webdav<FsResource, S>
+where
+    S: SentShareRepo,
+{
     type ResourceType = FsResource;
 
-    fn new(endpoint: Uri) -> Self {
+    const IDENTIFIER: &'static str = "webdav";
+
+    fn new(endpoint: Uri, sent_shares: S) -> Self {
         Self {
             endpoint,
+            sent_shares,
             share_servers: Arc::new(RwLock::new(HashMap::new())),
             res: PhantomData,
         }
@@ -88,14 +98,18 @@ impl Protocol for Webdav<FsResource> {
         ocm_types::discovery::Resource {
             name: Self::ResourceType::RESOURCE_TYPE.to_owned(),
             share_types: vec![ShareType::User],
-            protocols: HashMap::from_iter(
-                vec![("webdav".to_string(), self.endpoint.to_string())],
-            ),
+            protocols: HashMap::from_iter(vec![(
+                Self::IDENTIFIER.to_string(),
+                self.endpoint.to_string(),
+            )]),
         }
     }
 }
 
-impl Service<Request<axum_core::body::Body>> for Webdav<FsResource> {
+impl<S> Service<Request<axum_core::body::Body>> for Webdav<FsResource, S>
+where
+    S: SentShareRepo,
+{
     type Response = Response<axum_core::body::Body>;
 
     type Error = Infallible;

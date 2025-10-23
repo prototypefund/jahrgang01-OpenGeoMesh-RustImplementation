@@ -4,19 +4,21 @@
 
 use axum_core::extract::Request;
 use http::Uri;
-use opencloudmesh::drivers::shares::ProviderId;
+use opencloudmesh::drivers::{resources::Resource, shares::{ProviderId, SentShareRepo}};
 use tower::Service;
 
-use crate::resources::Resource;
-
-pub mod webdav;
 pub mod opengeomesh;
+pub mod webdav;
 
-pub trait Protocol: Clone + Send + Sync + Service<Request<axum_core::body::Body>> {
-
+pub trait Protocol<S>: Clone + Send + Sync + Service<Request<axum_core::body::Body>>
+where
+    S: SentShareRepo,
+{
     type ResourceType: Resource;
-    
-    fn new(endpoint: Uri) -> Self;
+
+    const IDENTIFIER: &'static str;
+
+    fn new(endpoint: Uri, sent_shares: S) -> Self;
 
     /// Share a resource using this [Protocol]. Returns the necessary metadata to access the shared
     /// resource.
@@ -29,4 +31,3 @@ pub trait Protocol: Clone + Send + Sync + Service<Request<axum_core::body::Body>
     /// Get metadata to advertise this protocol to other OCM Servers via Discovery.
     fn resource_type(&self) -> ocm_types::discovery::Resource;
 }
-

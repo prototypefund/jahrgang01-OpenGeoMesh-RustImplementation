@@ -12,7 +12,7 @@ use ocm_types::{
 
 use crate::{
     common::HttpClient,
-    drivers::shares::{ShareRepo, ShareRepoError},
+    drivers::shares::{SentShareRepo, ShareRepo, ShareRepoError},
 };
 
 /// Uri of the notifications endpoint.
@@ -66,10 +66,10 @@ pub async fn send_notification(
 }
 
 /// Receive a notification from an OCM Server
-pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
-    sent_shares: &S,
+pub async fn receive_notification<SS: SentShareRepo, R: ShareRepo>(
+    sent_shares: &SS,
     received_shares: &R,
-    //FIXME 
+    //FIXME this should be "validated notification sender"
     sending_server: SendingServer,
     notification: NewNotification,
 ) -> Result<(), (StatusCode, Error)> {
@@ -85,7 +85,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
         }
         "SHARE_DECLINED" => sent_shares
             // FIXME logic error, sending server of notification is not sending server of share...
-            .remove(sending_server, &notification.provider_id)
+            .remove(&notification.provider_id)
             .await
             .map(|_| ())
             .map_err(|e| match e {
@@ -136,7 +136,7 @@ pub async fn receive_notification<S: ShareRepo, R: ShareRepo>(
                 .iter()
             {
                 sent_shares
-                    .remove(sending_server.clone(), &share.provider_id)
+                    .remove(&share.provider_id)
                     .await
                     .map_err(|_| {
                         (
@@ -168,26 +168,42 @@ mod tests {
         discovery::Discovery,
         share::{NewShare, WebDavPermissions},
     };
+    use serde::Serialize;
 
-    use crate::{discovery::discover, drivers::shares::InMemoryShareRepo};
+    use crate::{discovery::discover, drivers::{resources::Resource, shares::{InMemorySentShareRepo, InMemoryShareRepo}}};
 
     use super::*;
 
-    struct TestClient<R: ShareRepo, S: ShareRepo> {
+    struct TestClient<R: ShareRepo, S: SentShareRepo> {
         pub received_shares: R,
         pub sent_shares: S,
     }
 
-    impl TestClient<InMemoryShareRepo, InMemoryShareRepo> {
+    #[derive(Debug, Clone, Serialize, Default)]
+    struct TestResource();
+
+    impl Resource for TestResource {
+        const RESOURCE_TYPE: &str = "test-resource";
+
+        fn uri(&self) -> &str {
+            todo!()
+        }
+
+        fn name(&self) -> &str {
+            todo!()
+        }
+    }
+
+    impl TestClient<InMemoryShareRepo, InMemorySentShareRepo<TestResource>> {
         fn new() -> Self {
             Self {
                 received_shares: InMemoryShareRepo::default(),
-                sent_shares: InMemoryShareRepo::default(),
+                sent_shares: InMemorySentShareRepo::<TestResource>::default(),
             }
         }
     }
 
-    impl HttpClient for TestClient<InMemoryShareRepo, InMemoryShareRepo> {
+    impl HttpClient for TestClient<InMemoryShareRepo, InMemorySentShareRepo<TestResource>> {
         async fn get(&self, url: &Uri) -> Result<String, String> {
             match url.to_string().as_str() {
                 "https://test-receiver.example.org/.well-known/ocm" => {
@@ -294,7 +310,7 @@ mod tests {
 
         client
             .sent_shares
-            .insert("test-provider.example.org".into(), new_share)
+            .insert(new_share, TestResource())
             .await
             .unwrap();
         send_notification(

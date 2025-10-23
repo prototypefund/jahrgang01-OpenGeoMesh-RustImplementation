@@ -1,7 +1,7 @@
 use axum::{Router, error_handling::HandleErrorLayer};
 use http::StatusCode;
 
-use ocm_drivers::protocols::Protocol;
+use ocm_drivers::{protocols::Protocol, resources::ogcapi::CollectionResource};
 #[cfg(feature = "ogcapi")]
 use ocm_drivers::protocols::opengeomesh::OpenGeoMesh;
 #[cfg(feature = "webdav")]
@@ -25,7 +25,7 @@ use ocm_server_axum::{
     api::user_api, auth::HtpasswdLayer, discovery::discovery, notifications::notifications,
     shares::receiving_server,
 };
-use opencloudmesh::drivers::shares::InMemoryShareRepo;
+use opencloudmesh::drivers::shares::{InMemorySentShareRepo, InMemoryShareRepo};
 #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
 use opencloudmesh::drivers::users::InMemoryUserRepo;
 use tower::ServiceBuilder;
@@ -81,10 +81,11 @@ async fn main() {
     );
 
     #[cfg(feature = "ogcapi")]
-    let protocol = OpenGeoMesh::new("/ogm".parse().unwrap());
-
-    let sent_shares = InMemoryShareRepo::default();
+    let sent_shares = InMemorySentShareRepo::<CollectionResource>::default();
     let received_shares = InMemoryShareRepo::default();
+
+    #[cfg(feature = "ogcapi")]
+    let protocol = OpenGeoMesh::new("/ogm".parse().unwrap(), sent_shares.clone());
 
     // TODO this should be taken from some config
     let trusted_fqdns = vec![
@@ -110,7 +111,7 @@ async fn main() {
     let require_signature = true;
 
     let app = Router::new()
-        .merge(discovery(scheme, require_signature, &protocol).await)
+        .merge(discovery(scheme, require_signature, vec![protocol.resource_type()]).await)
         .merge(receiving_server(
             received_shares.clone(),
             users.clone(),
@@ -143,7 +144,10 @@ async fn main() {
     #[cfg(feature = "ogcapi")]
     let app = app.nest_service("/ogm/", protocol);
     #[cfg(all(feature = "ogcapi", feature = "htpasswd-users"))]
-    let app = app.nest_service("/sharing/ogc/", ocm_server_axum::api::ogcapi(received_shares).layer(htpasswd_layer));
+    let app = app.nest_service(
+        "/sharing/ogc/",
+        ocm_server_axum::api::ogcapi(received_shares).layer(htpasswd_layer),
+    );
 
     let app = app.layer(layer);
 

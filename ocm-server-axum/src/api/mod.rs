@@ -11,13 +11,11 @@ use axum::{
 };
 use http::{HeaderValue, StatusCode, Uri};
 use ocm_drivers::protocols::Protocol;
-use ocm_drivers::resources::{Resource, ResourceRepo};
 use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
 use opencloudmesh::{
     discovery::discover,
     drivers::{
-        shares::{ShareRepo, ShareRepoError},
-        users::User,
+        resources::{Resource, ResourceRepo}, shares::{SentShareRepo, ShareRepo, ShareRepoError}, users::User
     },
     notifications::send_notification,
 };
@@ -31,14 +29,15 @@ use crate::http_client::ReqwestClient;
 const OUTBOX_ROUTE: &str = "/sent-shares";
 
 #[derive(Debug, Clone)]
-struct AppState<S, RT, R, P>
+struct AppState<S, SS, RT, R, P>
 where
     S: ShareRepo,
+    SS: SentShareRepo,
     RT: Resource,
     R: ResourceRepo<Item = RT>,
-    P: Protocol<ResourceType = RT>,
+    P: Protocol<SS, ResourceType = RT>,
 {
-    sent_shares: S,
+    sent_shares: SS,
     received_shares: S,
     resource_repo: R,
     protocol: P,
@@ -46,8 +45,8 @@ where
     scheme: String,
 }
 
-pub fn user_api<S, RT, R, P>(
-    sent_shares: S,
+pub fn user_api<S, SS, RT, R, P>(
+    sent_shares: SS,
     received_shares: S,
     resource_repo: R,
     protocol: P,
@@ -56,9 +55,10 @@ pub fn user_api<S, RT, R, P>(
 ) -> Router
 where
     S: ShareRepo + 'static,
-    RT: Resource + Send + 'static,
+    SS: SentShareRepo<ResourceType = RT> + 'static,
+    RT: Resource + 'static,
     R: ResourceRepo<Item = RT> + 'static,
-    P: Protocol<ResourceType = RT> + 'static,
+    P: Protocol<SS, ResourceType = RT> +'static,
 {
     let state = AppState {
         sent_shares,
@@ -79,16 +79,17 @@ where
         .with_state(state)
 }
 
-async fn list_received_shares<S, RT, R, P>(
-    State(state): State<AppState<S, RT, R, P>>,
+async fn list_received_shares<S, SS, RT, R, P>(
+    State(state): State<AppState<S, SS, RT, R, P>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
 ) -> impl IntoResponse
 where
     S: ShareRepo,
+    SS: SentShareRepo,
     RT: Resource,
     R: ResourceRepo<Item = RT>,
-    P: Protocol<ResourceType = RT>,
+    P: Protocol<SS, ResourceType = RT>,
 {
     match state
         .received_shares
@@ -104,16 +105,17 @@ where
     }
 }
 
-async fn list_sent_shares<S, RT, R, P>(
-    State(state): State<AppState<S, RT, R, P>>,
+async fn list_sent_shares<S, SS, RT, R, P>(
+    State(state): State<AppState<S, SS, RT, R, P>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
 ) -> impl IntoResponse
 where
     S: ShareRepo,
+    SS: SentShareRepo,
     RT: Resource,
     R: ResourceRepo<Item = RT>,
-    P: Protocol<ResourceType = RT>,
+    P: Protocol<SS, ResourceType = RT>,
 {
     match state
         .sent_shares
@@ -137,17 +139,18 @@ struct SendShareRequest {
     resource: String,
 }
 
-async fn send_share<S, RT, R, P>(
-    State(mut state): State<AppState<S, RT, R, P>>,
+async fn send_share<S, SS, RT, R, P>(
+    State(mut state): State<AppState<S, SS, RT, R, P>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
     Json(send_share_request): Json<SendShareRequest>,
 ) -> Result<Response, impl IntoResponse>
 where
     S: ShareRepo,
+    SS: SentShareRepo<ResourceType = RT>,
     RT: Resource,
     R: ResourceRepo<Item = RT>,
-    P: Protocol<ResourceType = RT>,
+    P: Protocol<SS, ResourceType = RT>,
 {
     // FIXME proper return types (201, Location, Body Share)
     let resource = state
@@ -202,6 +205,7 @@ where
         &state.sent_shares,
         &receiving_server,
         new_share,
+        resource
     )
     .await
     .map_err(|e| (e.status_code(), Json(e.into())))?;
@@ -222,21 +226,21 @@ where
     Ok::<Response, (http::StatusCode, Json<ocm_types::error::Error>)>(response.into_response())
 }
 
-async fn delete_sent_share<S, RT, R, P>(
-    State(state): State<AppState<S, RT, R, P>>,
-    Extension(Host(ocm_server_address)): Extension<Host>,
+async fn delete_sent_share<S, SS, RT, R, P>(
+    State(state): State<AppState<S, SS, RT, R, P>>,
     Extension(user): Extension<User>,
     Path(provider_id): Path<String>,
 ) -> Result<impl IntoResponse, impl IntoResponse>
 where
     S: ShareRepo,
+    SS: SentShareRepo<ResourceType = RT>,
     RT: Resource,
     R: ResourceRepo<Item = RT>,
-    P: Protocol<ResourceType = RT>,
+    P: Protocol<SS, ResourceType = RT>,
 {
-    let share = state
+    let (share, _) = state
         .sent_shares
-        .get(ocm_server_address.clone().into(), &provider_id)
+        .get(&provider_id)
         .await
         .map_err(|e| (e.status_code(), Json(e)))?;
 
@@ -262,7 +266,7 @@ where
         }
         state
             .sent_shares
-            .remove(ocm_server_address.into(), &provider_id)
+            .remove(&provider_id)
             .await
             .map_err(|e| (e.status_code(), Json(e)))?;
         // TODO send SHARE_UNSHARE notification

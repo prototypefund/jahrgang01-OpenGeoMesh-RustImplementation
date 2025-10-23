@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Map, Value};
 
 use crate::common::{OcmAddress, ShareType};
 
@@ -247,7 +247,7 @@ pub struct Protocol {
     /// version of the spec.
     #[deprecated]
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub options: Option<HashMap<String, Value>>,
+    pub options: Option<Map<String, Value>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub webdav: Option<WebDavProperties>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -323,7 +323,7 @@ pub enum WebDavPermissions {
     Share,
 }
 
-impl TryFrom<WebDavProperties> for HashMap<String, Value> {
+impl TryFrom<WebDavProperties> for Map<String, Value> {
     // FIXME use proper error
     type Error = String;
 

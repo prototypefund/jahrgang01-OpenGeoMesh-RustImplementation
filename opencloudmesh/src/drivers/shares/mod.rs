@@ -1,3 +1,7 @@
+mod sent;
+pub use sent::SentShareRepo;
+pub use sent::InMemorySentShareRepo;
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -106,7 +110,6 @@ impl AsRef<str> for ProviderId {
 }
 
 #[derive(Debug, Clone, Default)]
-/// Store sent or received shares in memory. Mostly intended for testing.
 pub struct InMemoryShareRepo {
     map: Arc<Mutex<HashMap<(SendingServer, ProviderId), NewShare>>>,
 }
