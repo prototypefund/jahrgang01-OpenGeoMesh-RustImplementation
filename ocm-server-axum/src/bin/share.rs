@@ -7,7 +7,6 @@ use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::OcmAddress;
 use ocm_types::share::{NewShare, WebDavPermissions};
 use opencloudmesh::discovery::discover;
-use opencloudmesh::drivers::shares::InMemorySentShareRepo;
 use opencloudmesh::drivers::resources::{Resource, ResourceRepo};
 use opencloudmesh::share::send_share;
 
@@ -37,7 +36,7 @@ async fn main() {
     let sender: OcmAddress = format!("{}@localhost:3000", env::var("USERNAME").unwrap())
         .try_into()
         .expect("Invalid OCM Address");
-    let new_share = NewShare {
+    let mut new_share = NewShare {
         share_with: target.clone(),
         name: resource.name().to_string(),
         description: None,
@@ -66,10 +65,8 @@ async fn main() {
     .expect("Discovery failed!");
     let share_response = send_share(
         &ReqwestClient,
-        &InMemorySentShareRepo::<FsResource>::new(),
         &receiving_server,
-        new_share,
-        resource
+        &mut new_share,
     )
     .await;
     println!("{share_response:#?}");

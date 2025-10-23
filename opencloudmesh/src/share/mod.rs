@@ -141,10 +141,8 @@ mod tests {
         // check if share for non-existing recipient is rejected
         send_share(
             &http_client,
-            &http_client.sent_shares,
             receiving_server,
-            new_share.clone(),
-            TestResource(),
+            &mut new_share.clone(),
         )
         .await
         .expect_err("Share to non-existing recipient should be rejected");
@@ -160,21 +158,11 @@ mod tests {
         // check if share for recipient is successfully created
         send_share(
             &http_client,
-            &http_client.sent_shares,
             receiving_server,
-            new_share.clone(),
-            TestResource(),
+            &mut new_share.clone(),
         )
         .await
         .expect("Share should have been created");
-
-        // check if sent share is stored
-        let sent_share = http_client
-            .sent_shares
-            .get(&new_share.provider_id)
-            .await
-            .expect("Sent share was not stored");
-        assert_eq!((new_share.clone(), TestResource()), sent_share);
 
         // check if received share is stored
         let received_share = http_client

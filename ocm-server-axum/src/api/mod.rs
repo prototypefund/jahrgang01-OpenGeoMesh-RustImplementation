@@ -2,7 +2,6 @@ mod ogcapi;
 
 pub use ogcapi::ogcapi;
 
-
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -15,9 +14,12 @@ use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewSha
 use opencloudmesh::{
     discovery::discover,
     drivers::{
-        resources::{Resource, ResourceRepo}, shares::{SentShareRepo, ShareRepo, ShareRepoError}, users::User
+        resources::{Resource, ResourceRepo},
+        shares::{SentShareRepo, ShareRepo, ShareRepoError},
+        users::User,
     },
     notifications::send_notification,
+    share::SendShareError,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -58,7 +60,7 @@ where
     SS: SentShareRepo<ResourceType = RT> + 'static,
     RT: Resource + 'static,
     R: ResourceRepo<Item = RT> + 'static,
-    P: Protocol<SS, ResourceType = RT> +'static,
+    P: Protocol<SS, ResourceType = RT> + 'static,
 {
     let state = AppState {
         sent_shares,
@@ -180,7 +182,7 @@ where
     let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
         .try_into()
         .expect("Invalid OCM Address");
-    let new_share = NewShare {
+    let mut new_share = NewShare {
         share_with: send_share_request.share_with,
         name: resource.name().to_string(),
         description: None,
@@ -200,15 +202,19 @@ where
     let receiving_server = discover(&ReqwestClient, &receiving_server, state.allow_http_fallback)
         .await
         .map_err(|e| (e.status_code(), Json(e.into())))?;
-    let share_response = opencloudmesh::share::send_share(
-        &ReqwestClient,
-        &state.sent_shares,
-        &receiving_server,
-        new_share,
-        resource
-    )
-    .await
-    .map_err(|e| (e.status_code(), Json(e.into())))?;
+
+    let share_response =
+        opencloudmesh::share::send_share(&ReqwestClient, &receiving_server, &mut new_share)
+            .await
+            .map_err(|e| (e.status_code(), Json(e.into())))?;
+
+    state
+        .sent_shares
+        .insert(new_share, resource)
+        .await
+        .map_err(SendShareError::from)
+        .map_err(|e| (e.status_code(), Json(e.into())))?;
+
     let response: (StatusCode, [(http::HeaderName, HeaderValue); 1], String) = (
         StatusCode::CREATED,
         [(

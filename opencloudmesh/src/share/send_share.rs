@@ -8,13 +8,7 @@ use ocm_types::{
     share::{NewShare, ShareCreationResponse},
 };
 
-use crate::{
-    common::HttpClient,
-    drivers::{
-        resources::Resource,
-        shares::{SentShareRepo, ShareRepoError},
-    },
-};
+use crate::{common::HttpClient, drivers::shares::ShareRepoError};
 
 use super::SHARE_ENDPOINT;
 
@@ -26,13 +20,11 @@ use super::SHARE_ENDPOINT;
 /// Tries to convert webdav shares to legacy protocal format for receiving OCM servers with version
 /// < 1.1.0
 ///
-/// On success the share is stored in the provided [ShareRepo]
-pub async fn send_share<R: Resource, S: SentShareRepo<ResourceType = R>>(
+/// On success the sent share is returned.
+pub async fn send_share(
     client: &impl HttpClient,
-    sent_shares: &S,
     receiving_server: &Discovery,
-    mut new_share: NewShare,
-    resource: R,
+    new_share: &mut NewShare,
 ) -> Result<ShareCreationResponse, SendShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
@@ -73,7 +65,7 @@ pub async fn send_share<R: Resource, S: SentShareRepo<ResourceType = R>>(
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
     // shares to "legacy webdav" shares if "protocol-object" is not supported bei the server.
     // TODO should this be done here or left to the caller?
-    try_convert_to_legacy_share(&mut new_share, receiving_server)?;
+    try_convert_to_legacy_share(new_share, receiving_server)?;
 
     // To create a Share, the Sending Server SHOULD make a HTTP POST request
 
@@ -106,9 +98,6 @@ pub async fn send_share<R: Resource, S: SentShareRepo<ResourceType = R>>(
 
     let share_creation_response: ShareCreationResponse =
         serde_json::from_str(&resp).map_err(|e| SendShareError::RequestError(e.to_string()))?;
-
-    // store the created share
-    sent_shares.insert(new_share, resource).await?;
 
     Ok(share_creation_response)
 }
