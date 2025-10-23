@@ -2,6 +2,8 @@ use axum::{Extension, Json, Router, extract::State, response::IntoResponse, rout
 use ocm_types::discovery::{Capability, Criterium, Discovery, PublicKey, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
+#[cfg(feature = "tracing")]
+use tracing::instrument;
 
 use crate::http_signatures::key_provider;
 
@@ -22,6 +24,7 @@ pub struct AppState {
 /// served at the OCM Server's root FQDN, e.g. as in
 /// `https://my-cloud-storage.org/.well-known/ocm`. See [OCM API Discovery](https://github.com/cs3org/OCM-API/blob/develop/IETF-RFC.md#ocm-api-discovery)
 /// for more details.
+#[cfg_attr(feature = "tracing", instrument)]
 pub async fn discovery(
     scheme: &'static str,
     require_signature: bool,

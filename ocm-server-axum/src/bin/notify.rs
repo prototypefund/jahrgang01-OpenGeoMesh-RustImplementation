@@ -10,8 +10,9 @@ use serde_json::json;
 async fn main() {
     let args: Vec<String> = env::args().collect();
 
+    let client = ReqwestClient::new("FIXME");
     let target = if let Some(target) = args.get(1) {
-        discover(&ReqwestClient, &Uri::try_from(target).expect("Invalid target!"), true)
+        discover(&client, &Uri::try_from(target).expect("Invalid target!"), true)
             .await
             .expect("Discovery failed!")
     } else {
@@ -34,7 +35,7 @@ async fn main() {
         notification: Some(json!({"sharedSecret":"password"})),
     };
 
-    let notification_response = send_notification(&ReqwestClient, &target, notification).await;
+    let notification_response = send_notification(&client, &target, notification).await;
     println!("{notification_response:#?}");
 }
 

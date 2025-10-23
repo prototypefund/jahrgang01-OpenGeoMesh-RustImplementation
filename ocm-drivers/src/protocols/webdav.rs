@@ -38,6 +38,16 @@ where
     res: PhantomData<R>,
 }
 
+impl<R, S: SentShareRepo> std::fmt::Debug for Webdav<R, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Webdav")
+            .field("endpoint", &self.endpoint)
+            .field("sent_shares", &self.sent_shares)
+            .field("res", &self.res)
+            .finish()
+    }
+}
+
 impl<S> Protocol<S> for Webdav<FsResource, S>
 where
     S: SentShareRepo,

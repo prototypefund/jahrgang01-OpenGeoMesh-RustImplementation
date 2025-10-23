@@ -37,7 +37,6 @@ pub async fn handler<S: ShareRepo, U: UserRepo>(
     authenticated_sending_server: Option<Extension<SendingServer>>,
     Json(new_share): Json<NewShare>,
 ) -> Result<(StatusCode, Json<ShareCreationResponse>), impl IntoResponse> {
-    println!("{:?}", &new_share);
     let res = receive_share(
         &state.shares,
         &state.users,

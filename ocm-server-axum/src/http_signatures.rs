@@ -4,12 +4,12 @@ use axum::body::Bytes;
 use axum::middleware::Next;
 use axum::response::IntoResponse;
 use ed25519_compact::SecretKey;
-use http::header::DATE;
 use http::HeaderValue;
 use http::Request;
 use http::Response;
 use http::StatusCode;
 use http::Uri;
+use http::header::DATE;
 use http_body_util::BodyExt;
 use http_body_util::Full;
 use httpsig_hyper::ContentDigest;
@@ -164,7 +164,10 @@ pub async fn with_http_signature(
             .expect("Failed to add host as header. This should never happen"),
     );
     let now = time_format::now().expect("Failed to get time");
-    parts.headers.entry(DATE).or_insert(HeaderValue::from_str(&time_format::format_iso8601_utc(now).unwrap()).unwrap());
+    parts
+        .headers
+        .entry(DATE)
+        .or_insert(HeaderValue::from_str(&time_format::format_iso8601_utc(now).unwrap()).unwrap());
     // FIXME make sure date header is set
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 
@@ -213,7 +216,7 @@ pub async fn ocm_signature_validation_middleware(
 
 async fn validated_ocm_http_signature<B>(
     req: &Request<B>,
-    allow_http_fallback: bool
+    allow_http_fallback: bool,
 ) -> Result<String, Response<axum::body::Body>>
 where
     B: http_body::Body + Send + Sync,
@@ -251,9 +254,18 @@ where
     }
 }
 
-async fn try_discover_public_key(key_id: &str, allow_http_fallback: bool) -> Result<PublicKey, Response<axum::body::Body>> {
-    let fqdn = Uri::from_str(key_id).unwrap();
-    let sender_discovery = discover(&ReqwestClient, &fqdn, allow_http_fallback).await.unwrap();
+async fn try_discover_public_key(
+    key_id: &str,
+    allow_http_fallback: bool,
+) -> Result<PublicKey, Response<axum::body::Body>> {
+    #[cfg(feature = "tracing")]
+    if allow_http_fallback {
+        tracing::warn!("Discovering HTTP Signing Key with HTTP Fallback enabled!");
+    }
+    let fqdn = Uri::from_str(key_id).unwrap_or_else(|e| panic!("Invalid keyId '{key_id}' {e}"));
+    let sender_discovery = discover(&ReqwestClient::new(key_id), &fqdn, allow_http_fallback)
+        .await
+        .unwrap();
     let public_key = PublicKey::from_pem(&sender_discovery.public_key.unwrap().public_key_pem)
         .map_err(sig_error_to_response)?;
     Ok(public_key)

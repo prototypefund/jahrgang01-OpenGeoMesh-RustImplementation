@@ -43,15 +43,16 @@ async fn main() {
         ..Default::default()
     };
 
+    let client = ReqwestClient::new("FIXME");
     let receiving_server = discover(
-        &ReqwestClient,
+        &client,
         &Uri::try_from(target.get_server_url()).unwrap(),
         true,
     )
     .await
     .expect("Discovery failed!");
     let share_response = send_share(
-        &ReqwestClient,
+        &client,
         "test".to_string(),
         sender,
         &receiving_server,

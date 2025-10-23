@@ -2,7 +2,7 @@ use http::StatusCode;
 use ocm_types::error::Error;
 use serde::Serialize;
 
-pub trait ResourceRepo: Clone + Send + Sync {
+pub trait ResourceRepo: Clone + std::fmt::Debug + Send + Sync {
 
     type Item: Resource + Send;
 

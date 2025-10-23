@@ -10,7 +10,7 @@ use tower::Service;
 pub mod opengeomesh;
 pub mod webdav;
 
-pub trait Protocol<S>: Clone + Send + Sync + Service<Request<axum_core::body::Body>>
+pub trait Protocol<S>: Clone + std::fmt::Debug + Send + Sync + Service<Request<axum_core::body::Body>>
 where
     S: SentShareRepo,
 {

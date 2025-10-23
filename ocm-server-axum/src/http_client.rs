@@ -5,7 +5,17 @@ use tower::Service;
 use crate::http_signatures::{key_provider::get_or_create_secret_key, with_http_signature};
 
 #[derive(Debug, Clone)]
-pub struct ReqwestClient;
+pub struct ReqwestClient{
+    key_id: String,
+}
+
+impl ReqwestClient {
+    pub fn new(key_id: impl Into<String>) -> Self {
+        Self{
+            key_id: key_id.into()
+        }
+    }
+}
 
 impl HttpClient for ReqwestClient {
     async fn get(&self, url: &Uri) -> Result<String, String> {
@@ -31,10 +41,8 @@ impl HttpClient for ReqwestClient {
             .await
             .map_err(|e| e.to_string())?;
 
-        let key_id = "http://localhost:3000/.well-kown/ocm#signature";
-
         #[cfg(not(feature = "nextcloud-hacks"))]
-        let request = with_http_signature(request, key_id, &secret_key).await;
+        let request = with_http_signature(request, &self.key_id, &secret_key).await;
         let request2 = request
             .try_into()
             .expect("Failed to convert to reqwest request");

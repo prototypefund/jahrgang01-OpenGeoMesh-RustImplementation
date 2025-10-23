@@ -319,10 +319,12 @@ async fn get_collection_proxy(
                     .into_response()
             })?;
 
+    let client = ReqwestClient::new(format!("{}/.well-known/ocm#signature", share.sender.get_server_url()));
+
     // FIXME store access details for received share to avoid this discovery step
     let collection_endpoint = if protocol_uri.scheme().is_none() {
         let sending_server = discover(
-            &ReqwestClient,
+            &client,
             &share.sending_server().as_ref().parse().unwrap(),
             true,
         )

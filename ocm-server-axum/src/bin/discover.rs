@@ -14,6 +14,6 @@ async fn main() {
         exit(1);
     };
 
-    let discovery = discover(&ReqwestClient, &target, true).await;
+    let discovery = discover(&ReqwestClient::new("FIXME"), &target, true).await;
     println!("{discovery:#?}");
 }

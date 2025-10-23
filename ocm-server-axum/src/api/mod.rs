@@ -24,6 +24,8 @@ use opencloudmesh::{
 use serde::Deserialize;
 use serde_json::json;
 use tower_allowed_hosts::Host;
+#[cfg(feature = "tracing")]
+use tracing::instrument;
 use uuid::Uuid;
 
 use crate::http_client::ReqwestClient;
@@ -141,6 +143,7 @@ struct SendShareRequest {
     resource: String,
 }
 
+#[cfg_attr(feature = "tracing", instrument)]
 async fn send_share<S, SS, RT, R, P>(
     State(mut state): State<AppState<S, SS, RT, R, P>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
@@ -154,7 +157,6 @@ where
     R: ResourceRepo<Item = RT>,
     P: Protocol<SS, ResourceType = RT>,
 {
-    // FIXME proper return types (201, Location, Body Share)
     let resource = state
         .resource_repo
         .get_resource(&send_share_request.resource)
@@ -182,12 +184,14 @@ where
         .try_into()
         .expect("Invalid OCM Address");
 
-    let receiving_server = discover(&ReqwestClient, &receiving_server, state.allow_http_fallback)
+    let client = ReqwestClient::new(format!("https://{ocm_server_address}/.well-known/ocm#signature"));
+
+    let receiving_server = discover(&client, &receiving_server, state.allow_http_fallback)
         .await
         .map_err(|e| (e.status_code(), Json(e.into())))?;
 
     let (new_share, share_response) = opencloudmesh::share::send_share(
-        &ReqwestClient,
+        &client,
         provider_id.clone().into(),
         sender,
         &receiving_server,
@@ -224,6 +228,7 @@ where
 
 async fn delete_sent_share<S, SS, RT, R, P>(
     State(state): State<AppState<S, SS, RT, R, P>>,
+    Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
     Path(provider_id): Path<String>,
 ) -> Result<impl IntoResponse, impl IntoResponse>
@@ -234,6 +239,8 @@ where
     R: ResourceRepo<Item = RT>,
     P: Protocol<SS, ResourceType = RT>,
 {
+    let client = ReqwestClient::new(format!("https://{ocm_server_address}/.well-known/ocm#signature"));
+
     let (share, _) = state
         .sent_shares
         .get(&provider_id)
@@ -244,7 +251,7 @@ where
         let receiving_server_address =
             Uri::try_from(share.share_with.get_server_url()).expect("Invalid share_with!");
         if let Ok(discovery) = discover(
-            &ReqwestClient,
+            &client,
             &receiving_server_address,
             state.allow_http_fallback,
         )
@@ -258,7 +265,7 @@ where
                 notification: None,
             };
             // the notification is optional, therefore failures can be ignored
-            let _ = send_notification(&ReqwestClient, &discovery, notification).await;
+            let _ = send_notification(&client, &discovery, notification).await;
         }
         state
             .sent_shares

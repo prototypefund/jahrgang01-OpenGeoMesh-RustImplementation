@@ -19,7 +19,7 @@ use ogcapi_proxy::CollectionProxy;
 
 use crate::{protocols::Protocol, resources::ogcapi::CollectionResource};
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct OpenGeoMesh<R: Resource + Send + Sync, S: 'static + SentShareRepo + Send + Sync> {
     endpoint: Uri,
     sent_shares: S,

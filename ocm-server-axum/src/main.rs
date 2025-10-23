@@ -73,10 +73,10 @@ async fn main() {
     #[cfg(feature = "ogcapi")]
     // set rustls default crypto provider to avoid conflicts between request and axum_reverse_proxy
     let _ = rustls::crypto::ring::default_provider().install_default();
-
     #[cfg(feature = "ogcapi")]
     let resource_repo = OgcApi::new(
-        ReqwestClient,
+        // FIXME this shouldn't sign requests
+        ReqwestClient::new("FIXME"),
         "https://demo.pygeoapi.io/stable/".parse().unwrap(),
     );
 
@@ -108,7 +108,7 @@ async fn main() {
     let allow_http_fallback = true;
     // TODO this should be taken from some config
     // This needs to be false for nextcloud
-    let require_signature = true;
+    let require_signature = false;
 
     let app = Router::new()
         .merge(discovery(scheme, require_signature, vec![protocol.resource_type()]).await)
