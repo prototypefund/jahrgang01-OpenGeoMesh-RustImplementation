@@ -15,14 +15,13 @@ use std::{
 use tower::Service;
 
 use http::{Request, Response, StatusCode, Uri};
-use ogcapi_proxy::{CollectionProxy, CollectionsProxy};
+use ogcapi_proxy::CollectionProxy;
 
 use crate::{protocols::Protocol, resources::ogcapi::CollectionResource};
 
 #[derive(Clone)]
 pub struct OpenGeoMesh<R: Resource + Send + Sync, S: 'static + SentShareRepo + Send + Sync> {
     endpoint: Uri,
-    collections: CollectionsProxy,
     sent_shares: S,
     res: PhantomData<R>,
 }
@@ -38,22 +37,16 @@ where
     fn new(endpoint: Uri, sent_shares: S) -> Self {
         Self {
             endpoint,
-            collections: CollectionsProxy::empty(),
             sent_shares,
             res: PhantomData,
         }
     }
 
-    async fn share_resource(
+    fn share_resource(
         &mut self,
         resource: &Self::ResourceType,
         provider_id: &opencloudmesh::drivers::shares::ProviderId,
     ) -> Result<ocm_types::share::Protocol, &'static str> {
-        let collection_proxy: CollectionProxy =
-            CollectionProxy::new(provider_id.as_ref().to_string(), resource.uri().to_string());
-
-        // FIXME handle collisions
-        self.collections.insert_collection(collection_proxy).await;
 
         let properties = OpenGeoMeshProperties {
             uri: String::from(provider_id.to_owned()),
@@ -63,7 +56,7 @@ where
         Ok(ocm_types::share::Protocol {
             name: "multi".to_string(),
             additional_protocols: HashMap::from_iter(
-                vec![(Self::IDENTIFIER.to_string(), json!(properties))].into_iter(),
+                vec![(Self::IDENTIFIER.to_string(), json!(properties))],
             ),
             ..Default::default()
         })

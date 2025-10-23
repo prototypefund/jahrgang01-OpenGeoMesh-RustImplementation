@@ -3,12 +3,10 @@ use http::{
     uri::{Builder, InvalidUri},
 };
 use ocm_types::{
-    discovery::{Capability, Discovery},
-    error::{Error, ValidationError},
-    share::{NewShare, ShareCreationResponse},
+    common::OcmAddress, discovery::{Capability, Discovery}, error::{Error, ValidationError}, share::{NewShare, Protocol, ShareCreationResponse}
 };
 
-use crate::{common::HttpClient, drivers::shares::ShareRepoError};
+use crate::{common::HttpClient, drivers::{resources::Resource, shares::ShareRepoError}};
 
 use super::SHARE_ENDPOINT;
 
@@ -23,9 +21,13 @@ use super::SHARE_ENDPOINT;
 /// On success the sent share is returned.
 pub async fn send_share(
     client: &impl HttpClient,
+    provider_id: String,
+    sending_party: OcmAddress,
     receiving_server: &Discovery,
-    new_share: &mut NewShare,
-) -> Result<ShareCreationResponse, SendShareError> {
+    receiving_party: OcmAddress,
+    resource: &impl Resource,
+    protocol: Protocol,
+) -> Result<(NewShare, ShareCreationResponse), SendShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
 
@@ -42,7 +44,7 @@ pub async fn send_share(
         .map_err(SendShareError::InvalidOcmEndpoint)?;
 
     // TODO decide if this check is actually necessary or complicates webfinger redirect setups
-    if !new_share.share_with.get_server_url().ends_with(
+    if !receiving_party.get_server_url().ends_with(
         receiving_server_endpoint
             .authority()
             .map(|host| host.as_str())
@@ -54,7 +56,7 @@ pub async fn send_share(
                 .authority()
                 .map(|host| host.as_str())
                 .unwrap_or(""),
-            new_share.share_with
+           receiving_party 
         )))?
     }
 
@@ -62,10 +64,28 @@ pub async fn send_share(
         Err(SendShareError::RecievingServerNotEnabled)?
     };
 
+    let mut new_share = NewShare {
+        share_with: receiving_party,
+        name: resource.name().to_string(),
+        description: None,
+        provider_id,
+        // FIXME owner should be provided by resource
+        owner: sending_party.clone(),
+        sender: sending_party,
+        // TODO support for display names
+        owner_display_name: None,
+        sender_display_name: None,
+        share_type: ocm_types::common::ShareType::User,
+        resource_type: resource.resource_type().to_owned(),
+        expiration: None,
+        code: None,
+        protocol,
+    };
+
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
     // shares to "legacy webdav" shares if "protocol-object" is not supported bei the server.
     // TODO should this be done here or left to the caller?
-    try_convert_to_legacy_share(new_share, receiving_server)?;
+    try_convert_to_legacy_share(&mut new_share, receiving_server)?;
 
     // To create a Share, the Sending Server SHOULD make a HTTP POST request
 
@@ -99,7 +119,7 @@ pub async fn send_share(
     let share_creation_response: ShareCreationResponse =
         serde_json::from_str(&resp).map_err(|e| SendShareError::RequestError(e.to_string()))?;
 
-    Ok(share_creation_response)
+    Ok((new_share, share_creation_response))
 }
 
 #[derive(Debug)]

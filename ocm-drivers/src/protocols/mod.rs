@@ -26,7 +26,7 @@ where
         &mut self,
         resource: &Self::ResourceType,
         provider_id: &ProviderId,
-    ) -> impl Future<Output = Result<ocm_types::share::Protocol, &'static str>> + Send + Sync;
+    ) -> Result<ocm_types::share::Protocol, &'static str>;
 
     /// Get metadata to advertise this protocol to other OCM Servers via Discovery.
     fn resource_type(&self) -> ocm_types::discovery::Resource;

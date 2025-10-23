@@ -5,7 +5,7 @@ use http::Uri;
 use ocm_drivers::resources::fs::{Fs, FsResource};
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::OcmAddress;
-use ocm_types::share::{NewShare, WebDavPermissions};
+use ocm_types::share::WebDavPermissions;
 use opencloudmesh::discovery::discover;
 use opencloudmesh::drivers::resources::{Resource, ResourceRepo};
 use opencloudmesh::share::send_share;
@@ -36,24 +36,11 @@ async fn main() {
     let sender: OcmAddress = format!("{}@localhost:3000", env::var("USERNAME").unwrap())
         .try_into()
         .expect("Invalid OCM Address");
-    let mut new_share = NewShare {
-        share_with: target.clone(),
-        name: resource.name().to_string(),
-        description: None,
-        provider_id: "test".to_string(),
-        owner: sender.clone(),
-        sender,
-        owner_display_name: Some(env::var("USERNAME").unwrap()),
-        sender_display_name: Some(env::var("USERNAME").unwrap()),
-        share_type: ocm_types::common::ShareType::User,
-        resource_type: "file".to_string(),
-        expiration: None,
-        code: Some("asdf".to_string()),
-        protocol: ocm_types::share::Protocol {
-            name: "multi".to_string(),
-            webdav: Some(dummy_resource_to_webdav(&resource)),
-            ..Default::default()
-        },
+
+    let protocol = ocm_types::share::Protocol {
+        name: "multi".to_string(),
+        webdav: Some(dummy_resource_to_webdav(&resource)),
+        ..Default::default()
     };
 
     let receiving_server = discover(
@@ -65,8 +52,12 @@ async fn main() {
     .expect("Discovery failed!");
     let share_response = send_share(
         &ReqwestClient,
+        "test".to_string(),
+        sender,
         &receiving_server,
-        &mut new_share,
+        target,
+        &resource,
+        protocol,
     )
     .await;
     println!("{share_response:#?}");

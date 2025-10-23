@@ -1,9 +1,8 @@
-mod send_share;
 mod receive_share;
+mod send_share;
 
-pub use send_share::*;
 pub use receive_share::*;
-
+pub use send_share::*;
 
 /// Uri for sending or receiving shares
 pub const SHARE_ENDPOINT: &str = "/shares";
@@ -11,27 +10,33 @@ pub const SHARE_ENDPOINT: &str = "/shares";
 #[cfg(test)]
 mod tests {
     use http::Uri;
-    use ocm_types::{discovery::{Capability, Criterium, Discovery}, share::{NewShare, WebDavPermissions}};
+    use ocm_types::{
+        discovery::{Capability, Criterium, Discovery},
+        share::{NewShare, WebDavPermissions},
+    };
     use serde::Serialize;
 
-    use crate::{common::HttpClient, drivers::{
-        resources::Resource, shares::{InMemorySentShareRepo, InMemoryShareRepo, SentShareRepo, ShareRepo}, users::{InMemoryUserRepo, User, UserRepo}
-    }};
+    use crate::{
+        common::HttpClient,
+        drivers::{
+            resources::Resource,
+            shares::{InMemoryShareRepo, ShareRepo},
+            users::{InMemoryUserRepo, User, UserRepo},
+        },
+    };
 
     use super::*;
 
-    struct TestClient<U: UserRepo, R: ShareRepo, S: SentShareRepo> {
+    struct TestClient<U: UserRepo, R: ShareRepo> {
         pub users: U,
         pub received_shares: R,
-        pub sent_shares: S,
     }
 
-    impl TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemorySentShareRepo<TestResource>> {
+    impl TestClient<InMemoryUserRepo, InMemoryShareRepo> {
         fn new() -> Self {
             Self {
                 users: InMemoryUserRepo::default(),
                 received_shares: InMemoryShareRepo::default(),
-                sent_shares: InMemorySentShareRepo::default(),
             }
         }
     }
@@ -52,7 +57,7 @@ mod tests {
     }
 
     impl HttpClient
-        for TestClient<InMemoryUserRepo, InMemoryShareRepo, InMemorySentShareRepo<TestResource>>
+        for TestClient<InMemoryUserRepo, InMemoryShareRepo>
     {
         async fn get(&self, _url: &Uri) -> Result<String, String> {
             println!("Sharing tests should not require discovery");
@@ -109,13 +114,12 @@ mod tests {
         http_client: TestClient<
             InMemoryUserRepo,
             InMemoryShareRepo,
-            InMemorySentShareRepo<TestResource>,
         >,
         receiving_server: &Discovery,
     ) {
         let new_share = NewShare {
             share_with: "recipient@test-receiver.example.org".try_into().unwrap(),
-            name: "Test Share".to_string(),
+            name: "TestResource".to_string(),
             description: None,
             provider_id: "test".to_string(),
             owner: "owner@test-provider.example.org".try_into().unwrap(),
@@ -123,9 +127,9 @@ mod tests {
             owner_display_name: None,
             sender_display_name: None,
             share_type: ocm_types::common::ShareType::User,
-            resource_type: "file".to_string(),
+            resource_type: "test-resource".to_string(),
             expiration: None,
-            code: Some("asdf".to_string()),
+            code: None,
             protocol: ocm_types::share::Protocol {
                 name: "multi".to_string(),
                 webdav: Some(ocm_types::share::WebDavProperties {
@@ -138,11 +142,26 @@ mod tests {
             },
         };
 
+        let protocol = ocm_types::share::Protocol {
+            name: "multi".to_string(),
+            webdav: Some(ocm_types::share::WebDavProperties {
+                uri: "example.org/".to_string(),
+                shared_secret: Some("password".to_string()),
+                permissions: vec![WebDavPermissions::Read],
+                requirements: vec![],
+            }),
+            ..Default::default()
+        };
+
         // check if share for non-existing recipient is rejected
         send_share(
             &http_client,
+            "test".to_string(),
+            "owner@test-provider.example.org".try_into().unwrap(),
             receiving_server,
-            &mut new_share.clone(),
+            "recipient@test-receiver.example.org".try_into().unwrap(),
+            &TestResource(),
+            protocol.clone(),
         )
         .await
         .expect_err("Share to non-existing recipient should be rejected");
@@ -158,16 +177,20 @@ mod tests {
         // check if share for recipient is successfully created
         send_share(
             &http_client,
+            "test".to_string(),
+            "owner@test-provider.example.org".try_into().unwrap(),
             receiving_server,
-            &mut new_share.clone(),
+            "recipient@test-receiver.example.org".try_into().unwrap(),
+            &TestResource(),
+            protocol,
         )
-        .await
-        .expect("Share should have been created");
+            .await
+            .expect("Share should have been created");
 
         // check if received share is stored
         let received_share = http_client
             .received_shares
-            .get("test-provider.example.org".into(), &new_share.provider_id)
+            .get("test-provider.example.org".into(), "test")
             .await
             .expect("Received share was not stored");
         assert_eq!(new_share, received_share);

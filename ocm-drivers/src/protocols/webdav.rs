@@ -55,7 +55,7 @@ where
         }
     }
 
-    async fn share_resource(
+    fn share_resource(
         &mut self,
         resource: &FsResource,
         provider_id: &ProviderId,

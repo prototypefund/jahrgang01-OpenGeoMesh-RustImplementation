@@ -10,7 +10,7 @@ use axum::{
 };
 use http::{HeaderValue, StatusCode, Uri};
 use ocm_drivers::protocols::Protocol;
-use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
+use ocm_types::{common::OcmAddress, notification::NewNotification};
 use opencloudmesh::{
     discovery::discover,
     drivers::{
@@ -169,7 +169,6 @@ where
     let share_protocol = state
         .protocol
         .share_resource(&resource, &provider_id)
-        .await
         .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -182,31 +181,22 @@ where
     let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
         .try_into()
         .expect("Invalid OCM Address");
-    let mut new_share = NewShare {
-        share_with: send_share_request.share_with,
-        name: resource.name().to_string(),
-        description: None,
-        provider_id: provider_id.clone().into(),
-        // FIXME owner should be provided by resource
-        owner: sender.clone(),
-        sender,
-        owner_display_name: Some(user.name.clone()),
-        sender_display_name: Some(user.name.clone()),
-        share_type: ocm_types::common::ShareType::User,
-        resource_type: resource.resource_type().to_owned(),
-        expiration: None,
-        code: None,
-        protocol: share_protocol,
-    };
 
     let receiving_server = discover(&ReqwestClient, &receiving_server, state.allow_http_fallback)
         .await
         .map_err(|e| (e.status_code(), Json(e.into())))?;
 
-    let share_response =
-        opencloudmesh::share::send_share(&ReqwestClient, &receiving_server, &mut new_share)
-            .await
-            .map_err(|e| (e.status_code(), Json(e.into())))?;
+    let (new_share, share_response) = opencloudmesh::share::send_share(
+        &ReqwestClient,
+        provider_id.clone().into(),
+        sender,
+        &receiving_server,
+        send_share_request.share_with,
+        &resource,
+        share_protocol,
+    )
+    .await
+    .map_err(|e| (e.status_code(), Json(e.into())))?;
 
     state
         .sent_shares
