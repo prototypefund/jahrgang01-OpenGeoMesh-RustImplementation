@@ -41,8 +41,8 @@ impl HttpClient for ReqwestClient {
             .await
             .map_err(|e| e.to_string())?;
 
-        #[cfg(not(feature = "nextcloud-hacks"))]
-        let request = with_http_signature(request, &self.key_id, &secret_key).await;
+        // #[cfg(not(feature = "nextcloud-hacks"))]
+        // let request = with_http_signature(request, &self.key_id, &secret_key).await;
         let request2 = request
             .try_into()
             .expect("Failed to convert to reqwest request");

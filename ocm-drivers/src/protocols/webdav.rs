@@ -1,25 +1,20 @@
 use std::{
-    collections::HashMap,
     convert::Infallible,
     marker::PhantomData,
     pin::Pin,
-    sync::{Arc, RwLock},
     task::{Context, Poll},
 };
 
-#[cfg(feature = "nextcloud-hacks")]
 use base64::{Engine, prelude::BASE64_STANDARD};
-#[cfg(feature = "nextcloud-hacks")]
-use http::header::AUTHORIZATION;
 
 use dav_server::{DavHandler, DavMethodSet, fakels::FakeLs, localfs::LocalFs};
-use http::{uri::InvalidUri, Request, Response, Uri};
+use http::{Request, Response, StatusCode, Uri, header::AUTHORIZATION, uri::InvalidUri};
 use http_body_util::BodyExt;
 use ocm_types::share::{NewShare, WebDavPermissions, WebDavProperties};
 use opencloudmesh::drivers::{
     protocols::{MultiProtocolProperties, ProtocolError},
     resources::Resource,
-    shares::ProviderId,
+    shares::{ProviderId, SentShareRepo},
 };
 use tower::Service;
 
@@ -32,7 +27,6 @@ const IDENTIFIER: &str = "webdav";
 #[derive(Clone)]
 pub struct Webdav<R> {
     endpoint: Uri,
-    share_servers: Arc<RwLock<HashMap<ProviderId, DavHandler>>>,
     res: PhantomData<R>,
 }
 
@@ -45,44 +39,20 @@ impl<R> std::fmt::Debug for Webdav<R> {
     }
 }
 
-impl ProtocolExt for Webdav<FsResource>{}
+impl ProtocolExt for Webdav<FsResource> {}
 
 impl Protocol for Webdav<FsResource> {
     fn new(endpoint: Uri) -> Self {
         Self {
             endpoint,
-            share_servers: Arc::new(RwLock::new(HashMap::new())),
             res: PhantomData,
         }
     }
 
     fn share_resource(
         &self,
-        // resource: &FsResource,
         provider_id: &ProviderId,
     ) -> Result<ocm_types::share::Protocol, &'static str> {
-        // let fs = match resource {
-        //     FsResource::File(_) => LocalFs::new_file(resource.uri(), false),
-        //     FsResource::Dir(_) => LocalFs::new(resource.uri(), false, false, false),
-        // };
-        todo!("Refactor this function to a From<Resource> impl");
-        let fs = LocalFs::new(".", false, false, false);
-
-        let dav_server = DavHandler::builder()
-            .strip_prefix(format!("{}/{}", self.endpoint, provider_id.as_ref()))
-            .filesystem(fs)
-            .locksystem(FakeLs::new())
-            .autoindex(true)
-            // Read-Only
-            .methods(DavMethodSet::WEBDAV_RO)
-            .build_handler();
-
-        // FIXME handle collisions
-        self.share_servers
-            .write()
-            .map_err(|_| "failed to get write lock on protocol shares")?
-            .insert(provider_id.to_owned(), dav_server);
-
         let webdav_properties = WebDavProperties {
             uri: provider_id.to_owned().into(),
             // FIXME
@@ -144,35 +114,21 @@ fn get_webdav_properties(new_share: &NewShare) -> Option<WebDavProperties> {
     new_share.protocol.webdav.clone()
 }
 
-#[derive(Clone)]
-struct WebdavProxy {
-    proxy: DavHandler,
+/// This provides access to Sent Shares via the [OpenGeoMesh] protocol for Receiving Servers.
+#[derive(Debug, Clone)]
+pub struct WebdavProxy<S: SentShareRepo> {
+    sent_shares: S,
 }
 
-impl TryFrom<(Webdav<FsResource>, NewShare, FsResource)> for WebdavProxy {
-    type Error = ProtocolError;
-
-    fn try_from(
-        (protocol, share, resource): (Webdav<FsResource>, NewShare, FsResource),
-    ) -> Result<Self, Self::Error> {
-        let fs = match resource {
-            FsResource::File(_) => LocalFs::new_file(resource.uri(), false),
-            FsResource::Dir(_) => LocalFs::new(resource.uri(), false, false, false),
-        };
-        let proxy = DavHandler::builder()
-            .strip_prefix(format!("{}/{}", protocol.endpoint, share.provider_id))
-            .filesystem(fs)
-            .locksystem(FakeLs::new())
-            .autoindex(true)
-            // Read-Only
-            .methods(DavMethodSet::WEBDAV_RO)
-            .build_handler();
-
-        Ok(Self { proxy })
+impl<S: SentShareRepo> WebdavProxy<S> {
+    pub fn new(sent_shares: S) -> Self {
+        Self { sent_shares }
     }
 }
 
-impl Service<Request<axum_core::body::Body>> for WebdavProxy {
+impl<S: SentShareRepo<ResourceType = FsResource> + 'static> Service<Request<axum_core::body::Body>>
+    for WebdavProxy<S>
+{
     type Response = Response<axum_core::body::Body>;
 
     type Error = Infallible;
@@ -184,50 +140,153 @@ impl Service<Request<axum_core::body::Body>> for WebdavProxy {
     }
 
     fn call(&mut self, req: Request<axum_core::body::Body>) -> Self::Future {
-        // let path = req.uri().path().trim_start_matches('/');
-        // let (provider_id, _) = path.split_once('/').unwrap_or((path, "/"));
+        let sent_shares = self.sent_shares.clone();
+        dbg!(&req);
+        let (provider_id, token) = match extract_basic_auth(&req) {
+            Some((user, token)) => (user, token),
+            None => {
+                return Box::pin(async {
+                    Ok(Response::builder()
+                        .status(StatusCode::UNAUTHORIZED)
+                        .body(axum_core::body::Body::empty())
+                        .unwrap())
+                });
+            }
+        };
 
-        #[cfg(feature = "nextcloud-hacks")]
-        let provider_id = extract_provider_id_from_basic_auth_secret(&req, provider_id);
+        // provider_id is always contained in the secret
+        // let provider_id = req
+        //     .uri()
+        //     .path()
+        //     .split('/')
+        //     .nth(1)
+        //     .and_then(|p| if p.is_empty() { None } else { Some(p) })
+        //     .map(|p| p.to_owned())
+        //     .unwrap_or(user);
 
+        dbg!(&provider_id, &token);
+
+        Box::pin(async move {
+            let proxy = {
+                if let Ok(share) = sent_shares.get(&provider_id).await
+                    && share
+                        .0
+                        .protocol
+                        .webdav
+                        .as_ref()
+                        .and_then(|wp| wp.shared_secret.as_ref())
+                        .is_some_and(|secret| secret.split_once(':').unwrap().1 == token.trim_end_matches(':'))
+                {
+                    WebdavShareProxy::try_from(&share)
+                } else {
+                    Err(ProtocolError::NotSupported)
+                }
+            };
+
+            let Ok(mut proxy) = proxy else {
+                let error_body: axum_core::body::Body =
+                    serde_json::to_vec(&ocm_types::error::Error {
+                        message: "INVALID_SHARE".to_string(),
+                        validation_errors: vec![],
+                    })
+                    .unwrap()
+                    .into();
+                return Ok(Response::builder()
+                    .status(StatusCode::INTERNAL_SERVER_ERROR)
+                    .body(error_body)
+                    .unwrap());
+            };
+
+            proxy.call(req).await
+        })
+    }
+}
+
+/// Provides access to one individual share.
+#[derive(Clone)]
+struct WebdavShareProxy {
+    proxy: DavHandler,
+    endpoint: String,
+    protocol_properties: WebDavProperties,
+}
+
+impl TryFrom<&(NewShare, FsResource)> for WebdavShareProxy {
+    type Error = ProtocolError;
+
+    fn try_from((share, resource): &(NewShare, FsResource)) -> Result<Self, Self::Error> {
+        let fs = match resource {
+            FsResource::File(_) => LocalFs::new_file(resource.uri(), false),
+            FsResource::Dir(_) => LocalFs::new(resource.uri(), false, false, false),
+        };
+
+        // Setting the absolut Path here is necessary as links within webdav are otherwise broken
+        let endpoint = format!("/dav/{}", &share.protocol.webdav.as_ref().unwrap().uri);
+        let proxy = DavHandler::builder()
+            .strip_prefix(&endpoint)
+            .filesystem(fs)
+            .locksystem(FakeLs::new())
+            .autoindex(true)
+            // Read-Only
+            .methods(DavMethodSet::WEBDAV_RO)
+            .build_handler();
+
+        Ok(Self {
+            proxy,
+            endpoint,
+            protocol_properties: share.protocol.webdav.clone().unwrap(),
+        })
+    }
+}
+
+impl Service<Request<axum_core::body::Body>> for WebdavShareProxy {
+    type Response = Response<axum_core::body::Body>;
+
+    type Error = Infallible;
+
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: Request<axum_core::body::Body>) -> Self::Future {
         let dav_handler = self.proxy.clone();
 
-        // TODO use original uri instead
-        // let uri = format!(
-        //     "{}/{}{}",
-        //     self.endpoint,
-        //     provider_id.as_ref(),
-        //     req.uri().path().trim_start_matches(provider_id.as_ref())
-        // )
-        // .parse()
-        // .unwrap();
+        let uri = format!(
+            "{}/{}",
+            self.endpoint,
+            req.uri()
+                .path()
+                .trim_start_matches(&format!("/{}", self.protocol_properties.uri))
+        )
+        .parse()
+        .unwrap();
 
-        // let (mut parts, body) = req.into_parts();
-        // parts.uri = uri;
-        // let req = Request::from_parts(parts, body);
-        dbg!(&req);
+        let (mut parts, body) = req.into_parts();
+        parts.uri = uri;
+        let req = Request::from_parts(parts, body);
 
         Box::pin(async move {
             let (parts, body) = dav_handler.handle(req).await.into_parts();
             let body = axum_core::body::Body::from_stream(body.into_data_stream());
             let resp = Response::from_parts(parts, body);
-            dbg!(&resp);
             Ok(resp)
         })
     }
 }
 
-#[cfg(feature = "nextcloud-hacks")]
-fn extract_provider_id_from_basic_auth_secret(
-    req: &Request<axum_core::body::Body>,
-    provider_id: &str,
-) -> String {
+fn extract_basic_auth(req: &Request<axum_core::body::Body>) -> Option<(String, String)> {
     req.headers()
         .get(AUTHORIZATION)
         .and_then(|auth| auth.to_str().ok())
         .and_then(|auth| auth.strip_prefix("Basic "))
         .and_then(|b64| BASE64_STANDARD.decode(b64).ok())
         .and_then(|cred| String::from_utf8(cred).ok())
-        .and_then(|cred| cred.split_once(':').map(|(u, _)| u.to_owned()))
-        .unwrap_or(provider_id.to_owned())
+        .inspect(|x| {
+            dbg!(x);
+        })
+        .and_then(|cred| {
+            cred.split_once(':')
+                .map(|(u, p)| (u.to_owned(), p.to_owned()))
+        })
 }

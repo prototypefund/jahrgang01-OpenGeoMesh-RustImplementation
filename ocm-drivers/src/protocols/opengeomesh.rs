@@ -290,7 +290,7 @@ fn get_ogm_properties(share: &NewShare) -> Result<OpenGeoMeshProperties, Protoco
 async fn get_share<S: SentShareRepo>(
     sent_shares: &S,
     uri: &Uri,
-) -> Result<(NewShare, impl Resource), ShareRepoError> {
+) -> Result<(NewShare, S::ResourceType), ShareRepoError> {
     let provider_id = uri
         .path()
         .split('/')

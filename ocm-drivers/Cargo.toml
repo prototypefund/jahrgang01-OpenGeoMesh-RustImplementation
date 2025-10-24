@@ -7,9 +7,9 @@ edition = "2024"
 default = ["htpasswd-users", "webdav", "ogcapi"]
 unix-users = ["dep:uzers"]
 htpasswd-users = []
-webdav = ["dep:dav-server", "dep:tower-http", "dep:tower", "dep:http-body", "dep:http-body-util", "dep:axum-core"]
+webdav = ["dep:dav-server", "dep:base64", "dep:tower-http", "dep:tower", "dep:http-body", "dep:http-body-util", "dep:axum-core"]
 ogcapi = ["dep:ogcapi-types", "dep:serde_json", "dep:ogcapi-proxy", "dep:hyper-util"]
-nextcloud-hacks = ["dep:base64"]
+nextcloud-hacks = []
 
 [dependencies]
 ocm-types = { version = "0.1", path = "../ocm-types" }

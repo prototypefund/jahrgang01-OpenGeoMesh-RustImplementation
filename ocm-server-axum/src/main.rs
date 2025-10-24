@@ -1,23 +1,21 @@
 use axum::{Router, error_handling::HandleErrorLayer};
 use http::StatusCode;
 
-#[cfg(feature = "ogcapi")]
-use ocm_drivers::protocols::opengeomesh::OpenGeoMesh;
-#[cfg(feature = "webdav")]
-use ocm_drivers::protocols::webdav::Webdav;
-#[cfg(feature = "webdav")]
-use ocm_drivers::resources::fs::Fs;
-#[cfg(feature = "ogcapi")]
-use ocm_drivers::resources::ogcapi::OgcApi;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
-use ocm_drivers::{
-    protocols::{Protocol, opengeomesh::OpenGeoMeshProxy},
-    resources::ogcapi::CollectionResource,
-};
 #[cfg(feature = "ogcapi")]
+use ocm_drivers::{
+    protocols::opengeomesh::{OpenGeoMesh, OpenGeoMeshProxy},
+    resources::ogcapi::{CollectionResource, OgcApi},
+};
+#[cfg(feature = "webdav")]
+use ocm_drivers::{
+    protocols::webdav::Webdav, protocols::webdav::WebdavProxy, resources::fs::Fs,
+    resources::fs::FsResource,
+};
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::ShareType;
+use opencloudmesh::drivers::protocols::Protocol;
 #[cfg(feature = "webdav")]
 use std::env::home_dir;
 #[cfg(feature = "htpasswd-users")]
@@ -75,8 +73,6 @@ async fn main() {
 
     #[cfg(feature = "webdav")]
     let resource_repo = Fs::new(home_dir().unwrap());
-    #[cfg(feature = "webdav")]
-    let protocol = Webdav::new("/dav".parse().unwrap());
 
     #[cfg(feature = "ogcapi")]
     // set rustls default crypto provider to avoid conflicts between request and axum_reverse_proxy
@@ -88,14 +84,18 @@ async fn main() {
         "https://demo.pygeoapi.io/stable/".parse().unwrap(),
     );
 
+    #[cfg(feature = "webdav")]
+    let sent_shares = InMemorySentShareRepo::<FsResource>::default();
     #[cfg(feature = "ogcapi")]
     let sent_shares = InMemorySentShareRepo::<CollectionResource>::default();
     let received_shares = InMemoryShareRepo::default();
 
-    #[cfg(feature = "ogcapi")]
-    let protocol = OpenGeoMesh::new("/ogm".parse().unwrap());
-
-    let supported_protocols: Arc<Vec<Box<dyn Protocol>>> = Arc::new(vec![Box::new(protocol)]);
+    let supported_protocols: Arc<Vec<Box<dyn Protocol>>> = Arc::new(vec![
+        #[cfg(feature = "ogcapi")]
+        Box::new(OpenGeoMesh::new("/ogm".parse().unwrap())),
+        #[cfg(feature = "webdav")]
+        Box::new(Webdav::new("/dav".parse().unwrap())),
+    ]);
 
     // TODO this should be taken from some config
     let trusted_fqdns = vec![
@@ -160,7 +160,7 @@ async fn main() {
     );
 
     #[cfg(feature = "webdav")]
-    let app = app.nest_service("/dav/", protocol);
+    let app = app.nest_service("/dav/", WebdavProxy::new(sent_shares));
     #[cfg(feature = "ogcapi")]
     let app = app.nest_service("/ogm/", OpenGeoMeshProxy::new(sent_shares));
     #[cfg(all(feature = "ogcapi", feature = "htpasswd-users"))]

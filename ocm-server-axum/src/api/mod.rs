@@ -1,8 +1,10 @@
+#[cfg(feature = "ogcapi")]
 mod ogcapi;
+#[cfg(feature = "ogcapi")]
+pub use ogcapi::ogcapi;
 
 use std::sync::Arc;
 
-pub use ogcapi::ogcapi;
 
 use axum::{
     Extension, Json, Router,

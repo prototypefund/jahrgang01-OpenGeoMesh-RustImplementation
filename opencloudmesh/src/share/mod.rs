@@ -9,7 +9,7 @@ pub const SHARE_ENDPOINT: &str = "/shares";
 
 #[cfg(test)]
 mod tests {
-    use std::str::FromStr;
+    use std::{collections::HashMap, str::FromStr};
 
     use http::Uri;
     use ocm_types::{
@@ -17,6 +17,7 @@ mod tests {
         share::{NewShare, WebDavPermissions},
     };
     use serde::Serialize;
+    use serde_json::Value;
 
     use crate::{
         common::HttpClient,
@@ -63,7 +64,6 @@ mod tests {
     struct TestProtocol(Uri);
 
     impl Protocol for TestProtocol {
-
         fn new(endpoint: Uri) -> Self
         where
             Self: Sized,
@@ -77,6 +77,12 @@ mod tests {
         ) -> Result<ocm_types::share::Protocol, &'static str> {
             Ok(ocm_types::share::Protocol {
                 name: "multi".to_string(),
+                additional_protocols: HashMap::from_iter([(
+                    TestProtocol::new(self.endpoint().to_owned())
+                        .identifier()
+                        .to_string(),
+                    Value::Null,
+                )]),
                 ..Default::default()
             })
         }
@@ -85,21 +91,26 @@ mod tests {
             &self.0
         }
 
-        fn identifier(&self) -> &'static str
-        {
+        fn identifier(&self) -> &'static str {
             "test-protocol"
         }
 
         fn supported_resource_types(&self) -> &[&str] {
-            &[TestResource::RESOURCE_TYPE] 
+            &[TestResource::RESOURCE_TYPE]
         }
 
         fn resolve_client_properties(
             &self,
             _sending_server: &Discovery,
-            _new_share: &NewShare,
-        ) -> Result<crate::drivers::protocols::MultiProtocolProperties, crate::drivers::protocols::ProtocolError> {
-            unimplemented!()
+            new_share: &NewShare,
+        ) -> Result<
+            crate::drivers::protocols::MultiProtocolProperties,
+            crate::drivers::protocols::ProtocolError,
+        > {
+            Ok(crate::drivers::protocols::MultiProtocolProperties {
+                additional_protocols: new_share.protocol.additional_protocols.clone(),
+                ..Default::default()
+            })
         }
     }
 
@@ -118,7 +129,9 @@ mod tests {
                     "test-receiver.example.org",
                     serde_json::from_value(body).unwrap(),
                     vec![Criterium::HttpRequestSignatures],
-                    &vec![Box::new(TestProtocol::new(Uri::from_str("/something").unwrap()))],
+                    &vec![Box::new(TestProtocol::new(
+                        Uri::from_str("/something").unwrap(),
+                    ))],
                     &Discovery::default(),
                     Some("test-provider.example.org".into()),
                 )
@@ -162,6 +175,10 @@ mod tests {
         http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo>,
         receiving_server: &Discovery,
     ) {
+
+        let test_protocol = TestProtocol::new("/test".parse().unwrap());
+        let protocol = test_protocol.share_resource(&"test".to_string().into()).unwrap();
+
         let new_share = NewShare {
             share_with: "recipient@test-receiver.example.org".try_into().unwrap(),
             name: "TestResource".to_string(),
@@ -175,27 +192,7 @@ mod tests {
             resource_type: "test-resource".to_string(),
             expiration: None,
             code: None,
-            protocol: ocm_types::share::Protocol {
-                name: "multi".to_string(),
-                webdav: Some(ocm_types::share::WebDavProperties {
-                    uri: "example.org/".to_string(),
-                    shared_secret: Some("password".to_string()),
-                    permissions: vec![WebDavPermissions::Read],
-                    requirements: vec![],
-                }),
-                ..Default::default()
-            },
-        };
-
-        let protocol = ocm_types::share::Protocol {
-            name: "multi".to_string(),
-            webdav: Some(ocm_types::share::WebDavProperties {
-                uri: "example.org/".to_string(),
-                shared_secret: Some("password".to_string()),
-                permissions: vec![WebDavPermissions::Read],
-                requirements: vec![],
-            }),
-            ..Default::default()
+            protocol: protocol.clone(),
         };
 
         // check if share for non-existing recipient is rejected

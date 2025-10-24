@@ -52,9 +52,15 @@ pub trait SentShareRepo: Debug + Clone + Send + Sync {
     + std::marker::Sized;
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct InMemorySentShareRepo<R: Resource> {
     map: Arc<Mutex<HashMap<String, (NewShare, R)>>>,
+}
+
+impl<R: Resource> Default for InMemorySentShareRepo<R> {
+    fn default() -> Self {
+        Self { map: Default::default() }
+    }
 }
 
 impl<R> InMemorySentShareRepo<R> where R: Resource {
