@@ -1,23 +1,24 @@
-use ocm_types::{
-    common::ShareType,
-    error::{Error, ValidationError},
-    share::NewShare,
-};
+use ocm_types::{discovery::Discovery, share::NewShare};
 use opencloudmesh::drivers::{
+    protocols::{get_share_protocol, MultiProtocolProperties, ProtocolError},
     resources::Resource,
     shares::{SentShareRepo, ShareRepoError},
 };
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::{
-    any::Any, collections::HashMap, convert::Infallible, marker::PhantomData, pin::Pin, task::{Context, Poll}
+    collections::HashMap,
+    convert::Infallible,
+    marker::PhantomData,
+    pin::Pin,
+    task::{Context, Poll},
 };
 use tower::Service;
 
-use http::{Request, Response, StatusCode, Uri};
+use http::{Request, Response, StatusCode, Uri, uri::InvalidUri};
 use ogcapi_proxy::CollectionProxy;
 
-use crate::{protocols::Protocol, resources::ogcapi::CollectionResource};
+use crate::{protocols::Protocol, protocols::ProtocolExt, resources::ogcapi::CollectionResource};
 
 const IDENTIFIER: &str = "opengeomesh";
 
@@ -27,42 +28,9 @@ pub struct OpenGeoMesh<R: Resource + Send + Sync> {
     res: PhantomData<R>,
 }
 
-impl<R: Resource> OpenGeoMesh<R> {
-    fn supported_resource_types(&self) -> &str {
-        R::RESOURCE_TYPE
-    }
-
-} 
-
-pub enum ProtocolError {
-    /// Protocol not supported for this share
-    NotSupported,
-    InvalidProtocolProperties(String),
-}
-
-impl From<ProtocolError> for ocm_types::error::Error {
-    fn from(value: ProtocolError) -> Self {
-        match value {
-            ProtocolError::NotSupported => Error {
-                message: "SHARE_PROTOCOL_UNSUPPORTED".to_string(),
-                validation_errors: vec![ValidationError {
-                    name: None,
-                    message: Some("Protocol not suppored for this share".to_string()),
-                }],
-            },
-            ProtocolError::InvalidProtocolProperties(e) => Error {
-                message: "INVALID_SHARE_PROTOCOL".to_string(),
-                validation_errors: vec![ValidationError {
-                    name: None,
-                    message: Some(e),
-                }],
-            },
-        }
-    }
-}
+impl ProtocolExt for OpenGeoMesh<CollectionResource>{}
 
 impl Protocol for OpenGeoMesh<CollectionResource> {
-
     fn new(endpoint: Uri) -> Self {
         Self {
             endpoint,
@@ -93,20 +61,55 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
         &self.endpoint
     }
 
-    fn identifier(&self) -> &'static str
-    {
+    fn identifier(&self) -> &'static str {
         IDENTIFIER
+    }
+
+    fn resolve_client_properties(
+        &self,
+        sending_server: &Discovery,
+        new_share: &NewShare,
+    ) -> Result<MultiProtocolProperties, ProtocolError> {
+        let mut protocol_properties = get_ogm_properties(new_share)?;
+        protocol_properties.uri = if protocol_properties
+            .uri
+            .parse::<Uri>()
+            .map_err(|e: InvalidUri| ProtocolError::InvalidProtocolProperties(e.to_string()))?
+            .scheme()
+            .is_none()
+        {
+            let protocol_endpoint = self.resolve_protocol_endpoint(sending_server)?;
+            // TODO proper url concatenation
+            format!(
+                "{}{}/{}",
+                sending_server.end_point, protocol_endpoint, protocol_properties.uri
+            )
+        } else {
+            protocol_properties.uri
+        };
+        Ok(MultiProtocolProperties {
+            additional_protocols: HashMap::from_iter([(
+                self.identifier().to_string(),
+                serde_json::to_value(protocol_properties).unwrap(),
+            )]),
+            ..Default::default()
+        })
+    }
+
+    fn supported_resource_types(&self) -> &[&str] {
+        &[CollectionResource::RESOURCE_TYPE]
     }
 }
 
+/// This provides access to Sent Shares via the [OpenGeoMesh] protocol for Receiving Servers.
 #[derive(Debug, Clone)]
-pub struct OpenGeoMeshProxy<S: SentShareRepo>{
-    sent_shares: S
+pub struct OpenGeoMeshProxy<S: SentShareRepo> {
+    sent_shares: S,
 }
 
 impl<S: SentShareRepo> OpenGeoMeshProxy<S> {
     pub fn new(sent_shares: S) -> Self {
-        Self{sent_shares}
+        Self { sent_shares }
     }
 }
 
@@ -170,16 +173,20 @@ impl Service<Request<axum_core::body::Body>> for OpenGeoMeshShareProxy {
 
             match token {
                 Some(token) if token != self.protocol_properties.shared_secret => {
-                    return Box::pin(async {Ok(Response::builder()
-                        .status(StatusCode::FORBIDDEN)
-                        .body(axum_core::body::Body::empty())
-                        .unwrap())});
+                    return Box::pin(async {
+                        Ok(Response::builder()
+                            .status(StatusCode::FORBIDDEN)
+                            .body(axum_core::body::Body::empty())
+                            .unwrap())
+                    });
                 }
                 None => {
-                    return Box::pin(async {Ok(Response::builder()
-                        .status(StatusCode::UNAUTHORIZED)
-                        .body(axum_core::body::Body::empty())
-                        .unwrap())});
+                    return Box::pin(async {
+                        Ok(Response::builder()
+                            .status(StatusCode::UNAUTHORIZED)
+                            .body(axum_core::body::Body::empty())
+                            .unwrap())
+                    });
                 }
                 _ => (),
             };
@@ -250,34 +257,34 @@ impl TryFrom<&Map<String, Value>> for OpenGeoMeshProperties {
     }
 }
 
-pub fn get_ogm_properties(share: &NewShare) -> Result<OpenGeoMeshProperties, ProtocolError> {
+impl TryFrom<&HashMap<String, Value>> for OpenGeoMeshProperties {
+    type Error = ProtocolError;
+
+    fn try_from(value: &HashMap<String, Value>) -> Result<Self, Self::Error> {
+        Ok(Self {
+            uri: value
+                .get("uri")
+                .and_then(|uri| uri.as_str())
+                .ok_or(ProtocolError::InvalidProtocolProperties(
+                    "Missing 'uri' in protocol properties!".to_string(),
+                ))?
+                .to_owned(),
+            shared_secret: value
+                .get("sharedSecret")
+                .and_then(|shared_secret| shared_secret.as_str())
+                .ok_or(ProtocolError::InvalidProtocolProperties(
+                    "Missing 'shared_secret' in protocol properties!".to_string(),
+                ))?
+                .to_owned(),
+        })
+    }
+}
+
+fn get_ogm_properties(share: &NewShare) -> Result<OpenGeoMeshProperties, ProtocolError> {
     let protocol_properties =
         get_share_protocol(share, IDENTIFIER).ok_or(ProtocolError::NotSupported)?;
 
     protocol_properties.try_into()
-}
-
-// FIXME move this to ocm-types
-fn get_share_protocol<'a>(
-    share: &'a NewShare,
-    protocol: &'static str,
-) -> Option<&'a serde_json::Map<String, serde_json::Value>> {
-    // Allow reading legacy protocol options for backward compatibility
-    #[allow(deprecated)]
-    let protocol_properties = if share.protocol.name == "multi" {
-        share
-            .protocol
-            .additional_protocols
-            .get(protocol)
-            .and_then(|p| p.as_object())
-    } else if share.protocol.name == protocol
-        && let Some(ref options) = share.protocol.options
-    {
-        Some(options)
-    } else {
-        None
-    };
-    protocol_properties
 }
 
 async fn get_share<S: SentShareRepo>(

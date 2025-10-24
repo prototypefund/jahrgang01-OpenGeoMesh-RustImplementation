@@ -11,29 +11,25 @@ use axum::{
     routing::get,
 };
 use http::{
-    HeaderValue, StatusCode, Uri,
-    header::{AUTHORIZATION, COOKIE, SET_COOKIE},
+    HeaderValue, StatusCode, header::{AUTHORIZATION, COOKIE, SET_COOKIE},
 };
-use ocm_drivers::protocols::opengeomesh::{OpenGeoMeshProperties, get_ogm_properties};
-use ocm_types::{
-    error::{Error, ValidationError},
-    share::NewShare,
-};
+use ocm_drivers::protocols::opengeomesh::OpenGeoMeshProperties;
+use ocm_types::
+    error::{Error, ValidationError}
+;
 use ogcapi_proxy::CollectionProxy;
 use ogcapi_types::common::{
     Collection, Collections, Link,
     link_rel::{CONFORMANCE, DATA, ITEMS, SELF, SERVICE_DESC},
     media_type::{GEO_JSON, JSON, OPEN_API_JSON},
 };
-use opencloudmesh::{
-    discovery::discover,
-    drivers::{shares::ReceivedShareRepo, users::User},
-};
+use opencloudmesh::
+    drivers::{shares::ReceivedShareRepo, users::User}
+;
 use serde_json::json;
 use tower::Service;
 use tower_allowed_hosts::Host;
 
-use crate::http_client::ReqwestClient;
 
 pub fn ogcapi<R: ReceivedShareRepo + 'static>(received_shares: R) -> Router {
     let collection_service = ReceivedOgcApiCollections {
@@ -129,12 +125,8 @@ where
     let scheme = "http";
     let collection_vec: Vec<Collection> = shares
         .into_iter()
-        .filter_map(|share| {
-            if share
-                .protocol
-                .additional_protocols
-                .contains_key("opengeomesh")
-            {
+        .filter_map(|(share, protocol)| {
+            if protocol.additional_protocols.contains_key("opengeomesh") {
                 // FIXME nicer collection_ids
                 let collection_id =
                     format!("{}@{}", share.provider_id, share.sending_server().as_ref());
@@ -239,7 +231,7 @@ impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
                     .into_response());
             };
 
-            let share = match this
+            let (share, protocols) = match this
                 .received_shares
                 .get(sending_server_uri.into(), provider_id)
                 .await
@@ -262,22 +254,27 @@ impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
                     .into_response());
             }
 
-            let protocol_properties = match get_ogm_properties(&share) {
-                Ok(p) => p,
-                Err(e) => {
+            let protocol_properties: OpenGeoMeshProperties = match protocols
+                .additional_protocols
+                .get("opengeomesh")
+                .and_then(|p| p.as_object())
+                .and_then(|p| p.try_into().ok())
+            {
+                Some(p) => p,
+                None => {
                     return Ok((
                         StatusCode::BAD_GATEWAY,
-                        Json(Error::from(e)),
+                        Json(Error {
+                            message: "PROTOCOL_ERROR".to_string(),
+                            validation_errors: vec![],
+                        }),
                     )
                         .into_response());
                 }
             };
 
             let collection_proxy =
-                match get_collection_proxy(collection_id, &share, &protocol_properties).await {
-                    Ok(c) => c,
-                    Err(e) => return Ok(e),
-                };
+                CollectionProxy::new(format!("/{collection_id}"), protocol_properties.uri.clone());
 
             let secret = protocol_properties.shared_secret;
             req.headers_mut().insert(
@@ -288,82 +285,4 @@ impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
             collection_proxy.handle_request(req).await
         })
     }
-}
-
-async fn get_collection_proxy(
-    collection_id: &str,
-    share: &NewShare,
-    protocol_properties: &OpenGeoMeshProperties,
-) -> Result<CollectionProxy, Response> {
-    let protocol_uri: Uri =
-        protocol_properties
-            .uri
-            .parse()
-            .map_err(|e: http::uri::InvalidUri| {
-                (
-                    StatusCode::BAD_GATEWAY,
-                    Json(Error {
-                        message: "INVALID_SHARE_URI".to_string(),
-                        validation_errors: vec![ValidationError {
-                            name: None,
-                            message: Some(e.to_string()),
-                        }],
-                    }),
-                )
-                    .into_response()
-            })?;
-
-    let client = ReqwestClient::new(format!("{}/.well-known/ocm#signature", share.sender.get_server_url()));
-
-    // FIXME store access details for received share to avoid this discovery step
-    let collection_endpoint = if protocol_uri.scheme().is_none() {
-        let sending_server = discover(
-            &client,
-            &share.sending_server().as_ref().parse().unwrap(),
-            true,
-        )
-        .await
-        .map_err(|e| (e.status_code(), Json(Error::from(e))).into_response())?;
-        let protocol_endpoint = sending_server
-            .resource_types
-            .iter()
-            .find_map(|resource_type| {
-                if resource_type.name == "ogcapi" {
-                    resource_type
-                        .protocols
-                        .iter()
-                        .find_map(|(protocol, protocol_endpoint)| {
-                            if protocol == "opengeomesh" {
-                                Some(protocol_endpoint.to_string())
-                            } else {
-                                None
-                            }
-                        })
-                } else {
-                    None
-                }
-            })
-            .ok_or(
-                (
-                    StatusCode::BAD_GATEWAY,
-                    Json(Error {
-                        message: "INVALID_SHARE_URI".to_string(),
-                        validation_errors: vec![ValidationError {
-                            name: None,
-                            message: Some("Sending Server does not provide an endpoint for opengeomesh protocol to use with relative share uri.".to_string()),
-                        }],
-                    }),
-                )
-                    .into_response(),
-            )?;
-        // TODO proper url concatenation
-        format!(
-            "{}{}/{}",
-            sending_server.end_point, protocol_endpoint, protocol_uri
-        )
-    } else {
-        protocol_uri.to_string()
-    };
-    let collection_proxy = CollectionProxy::new(format!("/{collection_id}"), collection_endpoint);
-    Ok(collection_proxy)
 }

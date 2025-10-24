@@ -1,22 +1,21 @@
-use std::collections::HashMap;
 
 use http::StatusCode;
 
 use ocm_types::{
     common::ShareType,
-    discovery::Criterium,
+    discovery::{Criterium, Discovery},
     error::{Error, ValidationError},
     share::{
-        DataTxProperties, NewShare, Protocol, SendingServer, ShareCreationResponse,
-        WebAppProperties, WebDavProperties,
+        NewShare, SendingServer, ShareCreationResponse,
     },
 };
 use serde::Serialize;
-use serde_json::Value;
 
-use crate::{common::HttpClient, drivers::{
-    resources::Resource, shares::{ReceivedShareRepo, ShareRepoError}, users::{UserRepo, UserRepoError}
-}};
+use crate::drivers::{
+        protocols::MultiProtocolProperties,
+        shares::{ReceivedShareRepo, ShareRepoError},
+        users::{UserRepo, UserRepoError},
+    };
 /// Receive a share from a remote sender.
 ///
 /// If the received share is acceptable the share is stored in the provided [ShareRepo].
@@ -33,12 +32,13 @@ use crate::{common::HttpClient, drivers::{
 // FIXME differentiate SendingServer and AuthenticatedSendingServer via types
 pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
     // client: &impl HttpClient,
-    share_repo: &S,
+    received_share_repo: &S,
     user_repo: &U,
     ocm_server_fqdn: &str,
     new_share: NewShare,
     criteria: Vec<Criterium>,
     supported_protocols: &Vec<Box<dyn crate::drivers::protocols::Protocol>>,
+    sending_server_discovery: &Discovery,
     authenticated_sending_server: Option<SendingServer>,
 ) -> Result<ShareCreationResponse, ReceiveShareError> {
     let sending_server = new_share.sending_server();
@@ -70,7 +70,7 @@ pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
     // TODO the Sending Party is not trusted by the Receiving Party (e.g. no Invite was exchanged and/or the Sending Party's OCM Address does not appear in the Receiving Party's address book)
     // TODO the Receiving Server is unable to act as an API client for (any of) the protocol(s) listed for accessing the resource
     // TODO an initial check shows that the resource cannot successfully accessed through (any of) the protocol(s) listed
-    // let protocol: NormalizedProtocol = new_share.protocol.try_into()?;
+    let protocols = normalize_protocols(&new_share, supported_protocols, sending_server_discovery)?;
 
     // check if the fqdn of the recipient matches the fqdn of this server
     // TODO is this check necessary? or should this be omitted to enable webfinger aliases?
@@ -96,7 +96,7 @@ pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
     // TODO check if recipient may receive shares
 
     // store received share
-    share_repo.insert(sending_server, new_share).await?;
+    received_share_repo.insert(sending_server, (new_share, protocols)).await?;
 
     // TODO receiving party notification (inform recipient about received share, optional decision
     // to accept / reject share)
@@ -106,35 +106,28 @@ pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
     })
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct NormalizedProtocol {
-    webdav: Option<WebDavProperties>,
-    webapp: Option<WebAppProperties>,
-    datatx: Option<DataTxProperties>,
-    additional_protocols: HashMap<String, Value>,
-}
-
-impl TryFrom<Protocol> for NormalizedProtocol {
-    type Error = ReceiveShareError;
-
-    fn try_from(value: Protocol) -> Result<Self, Self::Error> {
-        match value {
-            Protocol {
-                name,
-                webdav,
-                webapp,
-                datatx,
-                additional_protocols,
-                ..
-            } if name == "multi" => Ok(Self {
-                webdav,
-                webapp,
-                datatx,
-                additional_protocols,
-            }),
-            _ => Err(ReceiveShareError::UnsupportedShare("Unsupported protocol".to_string())),
-        }
-    }
+fn normalize_protocols(
+    new_share: &NewShare,
+    supported_protocols: &Vec<Box<dyn crate::drivers::protocols::Protocol + 'static>>,
+    sending_server_discovery: &Discovery,
+) -> Result<MultiProtocolProperties, ReceiveShareError> {
+    let normalized_protocol_properties = supported_protocols
+        .iter()
+        .filter_map(|protocol| {
+            // FIXME this silently drops errors, at least add logging
+            protocol
+                .resolve_client_properties(sending_server_discovery, new_share)
+                .ok()
+        })
+        .fold(MultiProtocolProperties::default(), |acc, p| {
+            acc.merge(p)
+        });
+    if normalized_protocol_properties.is_empty() {
+        Err(ReceiveShareError::UnsupportedShare(
+            "Share is not accessible via any supported protocol.".to_string(),
+        ))?
+    };
+    Ok(normalized_protocol_properties)
 }
 
 #[derive(Debug, Clone, Serialize)]

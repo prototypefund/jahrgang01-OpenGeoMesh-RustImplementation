@@ -120,7 +120,7 @@ pub async fn receive_notification<SS: SentShareRepo, R: ReceivedShareRepo>(
                     },
                 )
             })?;
-            for share in received_shares
+            for (share, _) in received_shares
                 .get_by_sender(&sender)
                 .await
                 .map_err(|e| match e {

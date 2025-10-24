@@ -11,6 +11,10 @@ use std::{
 use ocm_types::{common::OcmAddress, error::Error, share::{NewShare, SendingServer}};
 use serde::Serialize;
 
+use super::protocols::MultiProtocolProperties;
+
+pub type ReceivedShare = (NewShare, MultiProtocolProperties);
+
 /// Implement this trait to persist sent and received shares.
 ///
 /// > **Note:** This trait might separated for sent and received shares in future
@@ -20,8 +24,8 @@ pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
     fn insert(
         &self,
         sending_server: SendingServer,
-        share: NewShare,
-    ) -> impl std::future::Future<Output = Result<Option<NewShare>, ShareRepoError>>
+        share: ReceivedShare,
+    ) -> impl std::future::Future<Output = Result<Option<ReceivedShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     /// Get a share by [SendingServer] and provider_id
@@ -32,21 +36,21 @@ pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
         &self,
         sending_server: SendingServer,
         provider_id: &str,
-    ) -> impl std::future::Future<Output = Result<NewShare, ShareRepoError>>
+    ) -> impl std::future::Future<Output = Result<ReceivedShare, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     /// Get all shares sent by the given sender.
     fn get_by_sender(
         &self,
         sender: &OcmAddress,
-    ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
+    ) -> impl std::future::Future<Output = Result<Vec<ReceivedShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     /// Get all shares sent to the given recipient.
     fn get_by_recipient(
         &self,
         recipient: &OcmAddress,
-    ) -> impl std::future::Future<Output = Result<Vec<NewShare>, ShareRepoError>>
+    ) -> impl std::future::Future<Output = Result<Vec<ReceivedShare>, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
     /// Delete a share.
@@ -54,7 +58,7 @@ pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
         &self,
         sending_server: SendingServer,
         provider_id: &str,
-    ) -> impl std::future::Future<Output = Result<NewShare, ShareRepoError>>
+    ) -> impl std::future::Future<Output = Result<ReceivedShare, ShareRepoError>>
     + std::marker::Send
     + std::marker::Sized;
 }
@@ -111,19 +115,19 @@ impl AsRef<str> for ProviderId {
 
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryShareRepo {
-    map: Arc<Mutex<HashMap<(SendingServer, ProviderId), NewShare>>>,
+    map: Arc<Mutex<HashMap<(SendingServer, ProviderId), ReceivedShare>>>,
 }
 
 impl ReceivedShareRepo for InMemoryShareRepo {
-    async fn insert(&self, sending_server: SendingServer, share: NewShare) -> Result<Option<NewShare>, ShareRepoError> {
+    async fn insert(&self, sending_server: SendingServer, share: ReceivedShare) -> Result<Option<ReceivedShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
-            .insert((sending_server, ProviderId(share.provider_id.clone())), share))
+            .insert((sending_server, ProviderId(share.0.provider_id.clone())), share))
     }
 
-    async fn get(&self, sending_server: SendingServer, provider_id: &str) -> Result<NewShare, ShareRepoError> {
+    async fn get(&self, sending_server: SendingServer, provider_id: &str) -> Result<ReceivedShare, ShareRepoError> {
         Ok(self
             .map
             .lock()
@@ -133,29 +137,29 @@ impl ReceivedShareRepo for InMemoryShareRepo {
             .ok_or(ShareRepoError::NotFound))?
     }
 
-    async fn get_by_sender(&self, sender: &OcmAddress) -> Result<Vec<NewShare>, ShareRepoError> {
+    async fn get_by_sender(&self, sender: &OcmAddress) -> Result<Vec<ReceivedShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
             .values()
-            .filter(|share| &share.sender == sender)
+            .filter(|share| &share.0.sender == sender)
             .cloned()
             .collect())
     }
 
-    async fn get_by_recipient(&self, recipient: &OcmAddress) -> Result<Vec<NewShare>, ShareRepoError> {
+    async fn get_by_recipient(&self, recipient: &OcmAddress) -> Result<Vec<ReceivedShare>, ShareRepoError> {
         Ok(self
             .map
             .lock()
             .unwrap()
             .values()
-            .filter(|share| &share.share_with == recipient)
+            .filter(|share| &share.0.share_with == recipient)
             .cloned()
             .collect())
     }
 
-    async fn remove(&self, sending_server: SendingServer, provider_id: &str) -> Result<NewShare, ShareRepoError> {
+    async fn remove(&self, sending_server: SendingServer, provider_id: &str) -> Result<ReceivedShare, ShareRepoError> {
         Ok(self
             .map
             .lock()

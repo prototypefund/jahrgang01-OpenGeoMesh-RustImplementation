@@ -81,13 +81,25 @@ mod tests {
             })
         }
 
+        fn endpoint(&self) -> &Uri {
+            &self.0
+        }
+
         fn identifier(&self) -> &'static str
         {
             "test-protocol"
         }
 
-        fn endpoint(&self) -> &Uri {
-            &self.0
+        fn supported_resource_types(&self) -> &[&str] {
+            &[TestResource::RESOURCE_TYPE] 
+        }
+
+        fn resolve_client_properties(
+            &self,
+            _sending_server: &Discovery,
+            _new_share: &NewShare,
+        ) -> Result<crate::drivers::protocols::MultiProtocolProperties, crate::drivers::protocols::ProtocolError> {
+            unimplemented!()
         }
     }
 
@@ -107,6 +119,7 @@ mod tests {
                     serde_json::from_value(body).unwrap(),
                     vec![Criterium::HttpRequestSignatures],
                     &vec![Box::new(TestProtocol::new(Uri::from_str("/something").unwrap()))],
+                    &Discovery::default(),
                     Some("test-provider.example.org".into()),
                 )
                 .await
@@ -225,6 +238,6 @@ mod tests {
             .get("test-provider.example.org".into(), "test")
             .await
             .expect("Received share was not stored");
-        assert_eq!(new_share, received_share);
+        assert_eq!(new_share, received_share.0);
     }
 }

@@ -12,7 +12,7 @@ use axum::{
 };
 use http::{HeaderValue, StatusCode, Uri};
 use ocm_drivers::protocols::Protocol;
-use ocm_types::{common::OcmAddress, notification::NewNotification};
+use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
 use opencloudmesh::{
     discovery::discover,
     drivers::{
@@ -103,7 +103,10 @@ where
         )
         .await
     {
-        Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),
+        Ok(shares) => {
+            let shares: Vec<NewShare> = shares.into_iter().map(|x| x.0).collect();
+            (http::StatusCode::OK, Json(json!({"shares": shares})))
+        }
         Err(e) => (e.status_code(), Json(json!(e))),
     }
 }
@@ -179,14 +182,19 @@ where
     //     })?;
 
     // FIXME
-    let protocol = state.supported_protocols.first().expect("No transfer protocol supported for this resource");
+    let protocol = state
+        .supported_protocols
+        .first()
+        .expect("No transfer protocol supported for this resource");
     let share_protocol = protocol.share_resource(&provider_id).unwrap();
 
     let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
         .try_into()
         .expect("Invalid OCM Address");
 
-    let client = ReqwestClient::new(format!("https://{ocm_server_address}/.well-known/ocm#signature"));
+    let client = ReqwestClient::new(format!(
+        "https://{ocm_server_address}/.well-known/ocm#signature"
+    ));
 
     let receiving_server = discover(&client, &receiving_server, state.allow_http_fallback)
         .await
@@ -240,7 +248,9 @@ where
     RT: Resource,
     R: ResourceRepo<Item = RT>,
 {
-    let client = ReqwestClient::new(format!("https://{ocm_server_address}/.well-known/ocm#signature"));
+    let client = ReqwestClient::new(format!(
+        "https://{ocm_server_address}/.well-known/ocm#signature"
+    ));
 
     let (share, _) = state
         .sent_shares

@@ -6,27 +6,50 @@ use axum::{
 };
 use http::StatusCode;
 use ocm_drivers::protocols::Protocol;
-use ocm_types::{discovery::Criterium, share::{NewShare, SendingServer, ShareCreationResponse}};
-use opencloudmesh::{drivers::{shares::ReceivedShareRepo, users::UserRepo}, share::{receive_share, SHARE_ENDPOINT}};
+use ocm_types::{
+    discovery::Criterium,
+    share::{NewShare, SendingServer, ShareCreationResponse},
+};
+use opencloudmesh::{
+    common::HttpClient,
+    discovery::discover,
+    drivers::{shares::ReceivedShareRepo, users::UserRepo},
+    share::{ReceiveShareError, SHARE_ENDPOINT, receive_share},
+};
 use tower_allowed_hosts::Host;
 
 use crate::http_signatures::ocm_signature_validation_middleware;
 
 #[derive(Clone)]
-pub struct AppState<S: ReceivedShareRepo, U: UserRepo> {
+pub struct AppState<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U: UserRepo> {
+    client: C,
     shares: S,
     users: U,
     require_signature: bool,
-    supported_protocols: Arc<Vec<Box<dyn Protocol>>>
+    supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
+    allow_http_fallback: bool,
 }
 
-pub fn receiving_server<S: ReceivedShareRepo + 'static, U: UserRepo + 'static>(
+pub fn receiving_server<
+    C: HttpClient + Send + Sync + Clone + 'static,
+    S: ReceivedShareRepo + 'static,
+    U: UserRepo + 'static,
+>(
+    client: C,
     shares: S,
     users: U,
     require_signature: bool,
-    supported_protocols: Arc<Vec<Box<dyn Protocol>>>
+    supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
+    allow_http_fallback: bool,
 ) -> Router {
-    let state = AppState { shares, users, require_signature, supported_protocols };
+    let state = AppState {
+        client,
+        shares,
+        users,
+        require_signature,
+        supported_protocols,
+        allow_http_fallback,
+    };
     let router = Router::new().route(SHARE_ENDPOINT, post(handler));
     if require_signature {
         router.layer(from_fn(ocm_signature_validation_middleware))
@@ -36,19 +59,37 @@ pub fn receiving_server<S: ReceivedShareRepo + 'static, U: UserRepo + 'static>(
     .with_state(state)
 }
 
-pub async fn handler<S: ReceivedShareRepo, U: UserRepo>(
-    State(state): State<AppState<S, U>>,
+pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U: UserRepo>(
+    State(state): State<AppState<C, S, U>>,
     Extension(Host(fqdn)): Extension<Host>,
     authenticated_sending_server: Option<Extension<SendingServer>>,
     Json(new_share): Json<NewShare>,
 ) -> Result<(StatusCode, Json<ShareCreationResponse>), impl IntoResponse> {
+    let uri = new_share.sending_server().as_ref().parse().unwrap();
+
+    let discovery = discover(&state.client, &uri, state.allow_http_fallback)
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(ReceiveShareError::InvalidSender(
+                    "Failed to discover SendingServer".to_string(),
+                )),
+            )
+        })?;
+
     let res = receive_share(
         &state.shares,
         &state.users,
         &fqdn,
         new_share,
-        if state.require_signature { vec![Criterium::HttpRequestSignatures]} else {vec![]},
+        if state.require_signature {
+            vec![Criterium::HttpRequestSignatures]
+        } else {
+            vec![]
+        },
         &state.supported_protocols,
+        &discovery,
         authenticated_sending_server.map(|s| s.0),
     )
     .await

@@ -130,10 +130,12 @@ async fn main() {
             .await,
         )
         .merge(receiving_server(
+            ReqwestClient::new("FIXME"),
             received_shares.clone(),
             users.clone(),
             require_signature,
             supported_protocols.clone(),
+            allow_http_fallback,
         ))
         .merge(notifications(
             sent_shares.clone(),

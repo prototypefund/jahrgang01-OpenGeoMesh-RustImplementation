@@ -13,10 +13,11 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use http::header::AUTHORIZATION;
 
 use dav_server::{DavHandler, DavMethodSet, fakels::FakeLs, localfs::LocalFs};
-use http::{Request, Response, Uri};
+use http::{uri::InvalidUri, Request, Response, Uri};
 use http_body_util::BodyExt;
 use ocm_types::share::{NewShare, WebDavPermissions, WebDavProperties};
 use opencloudmesh::drivers::{
+    protocols::{MultiProtocolProperties, ProtocolError},
     resources::Resource,
     shares::ProviderId,
 };
@@ -24,7 +25,7 @@ use tower::Service;
 
 use crate::{protocols::Protocol, resources::fs::FsResource};
 
-use super::opengeomesh::ProtocolError;
+use super::ProtocolExt;
 
 const IDENTIFIER: &str = "webdav";
 
@@ -44,8 +45,9 @@ impl<R> std::fmt::Debug for Webdav<R> {
     }
 }
 
-impl Protocol for Webdav<FsResource> {
+impl ProtocolExt for Webdav<FsResource>{}
 
+impl Protocol for Webdav<FsResource> {
     fn new(endpoint: Uri) -> Self {
         Self {
             endpoint,
@@ -99,10 +101,47 @@ impl Protocol for Webdav<FsResource> {
         &self.endpoint
     }
 
-    fn identifier(&self) -> &'static str
-    {
+    fn identifier(&self) -> &'static str {
         IDENTIFIER
     }
+
+    fn resolve_client_properties(
+        &self,
+        sending_server: &ocm_types::discovery::Discovery,
+        new_share: &NewShare,
+    ) -> Result<MultiProtocolProperties, ProtocolError> {
+        let mut protocol_properties =
+            get_webdav_properties(new_share).ok_or(ProtocolError::NotSupported)?;
+
+        protocol_properties.uri = if protocol_properties
+            .uri
+            .parse::<Uri>()
+            .map_err(|e: InvalidUri| ProtocolError::InvalidProtocolProperties(e.to_string()))?
+            .scheme()
+            .is_none()
+        {
+            let protocol_endpoint = self.resolve_protocol_endpoint(sending_server)?;
+            // TODO proper url concatenation
+            format!(
+                "{}{}{}",
+                sending_server.end_point, protocol_endpoint, protocol_properties.uri
+            )
+        } else {
+            protocol_properties.uri
+        };
+        Ok(MultiProtocolProperties {
+            webdav: Some(protocol_properties),
+            ..Default::default()
+        })
+    }
+
+    fn supported_resource_types(&self) -> &[&str] {
+        &[FsResource::RESOURCE_TYPE]
+    }
+}
+
+fn get_webdav_properties(new_share: &NewShare) -> Option<WebDavProperties> {
+    new_share.protocol.webdav.clone()
 }
 
 #[derive(Clone)]
