@@ -8,3 +8,6 @@ pub mod shares;
 
 /// Traits to access sharable resources
 pub mod resources;
+
+/// Protocols for data transfer between OCM Servers
+pub mod protocols;

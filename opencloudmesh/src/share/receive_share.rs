@@ -1,17 +1,22 @@
+use std::collections::HashMap;
+
 use http::StatusCode;
 
 use ocm_types::{
     common::ShareType,
     discovery::Criterium,
     error::{Error, ValidationError},
-    share::{NewShare, SendingServer, ShareCreationResponse},
+    share::{
+        DataTxProperties, NewShare, Protocol, SendingServer, ShareCreationResponse,
+        WebAppProperties, WebDavProperties,
+    },
 };
 use serde::Serialize;
+use serde_json::Value;
 
-use crate::drivers::{
-    shares::{ShareRepo, ShareRepoError},
-    users::{UserRepo, UserRepoError},
-};
+use crate::{common::HttpClient, drivers::{
+    resources::Resource, shares::{ReceivedShareRepo, ShareRepoError}, users::{UserRepo, UserRepoError}
+}};
 /// Receive a share from a remote sender.
 ///
 /// If the received share is acceptable the share is stored in the provided [ShareRepo].
@@ -26,19 +31,20 @@ use crate::drivers::{
 /// * `authenticated_sending_server` Sending Server authenticated based on the request http
 ///   signature. Authentication must be guaranteed by the caller!
 // FIXME differentiate SendingServer and AuthenticatedSendingServer via types
-pub async fn receive_share<S: ShareRepo, U: UserRepo>(
+pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
+    // client: &impl HttpClient,
     share_repo: &S,
     user_repo: &U,
     ocm_server_fqdn: &str,
     new_share: NewShare,
     criteria: Vec<Criterium>,
+    supported_protocols: &Vec<Box<dyn crate::drivers::protocols::Protocol>>,
     authenticated_sending_server: Option<SendingServer>,
 ) -> Result<ShareCreationResponse, ReceiveShareError> {
     let sending_server = new_share.sending_server();
 
     // check if
     // TODO check if receiver supports share type
-    // TODO no keypair is trusted or discoverable from the FQDN part of the sender field in the request body
 
     if criteria.contains(&Criterium::HttpRequestSignatures) {
         match authenticated_sending_server {
@@ -64,6 +70,7 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     // TODO the Sending Party is not trusted by the Receiving Party (e.g. no Invite was exchanged and/or the Sending Party's OCM Address does not appear in the Receiving Party's address book)
     // TODO the Receiving Server is unable to act as an API client for (any of) the protocol(s) listed for accessing the resource
     // TODO an initial check shows that the resource cannot successfully accessed through (any of) the protocol(s) listed
+    // let protocol: NormalizedProtocol = new_share.protocol.try_into()?;
 
     // check if the fqdn of the recipient matches the fqdn of this server
     // TODO is this check necessary? or should this be omitted to enable webfinger aliases?
@@ -97,6 +104,37 @@ pub async fn receive_share<S: ShareRepo, U: UserRepo>(
     Ok(ShareCreationResponse {
         recipient_display_name: Some(recipient.name),
     })
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NormalizedProtocol {
+    webdav: Option<WebDavProperties>,
+    webapp: Option<WebAppProperties>,
+    datatx: Option<DataTxProperties>,
+    additional_protocols: HashMap<String, Value>,
+}
+
+impl TryFrom<Protocol> for NormalizedProtocol {
+    type Error = ReceiveShareError;
+
+    fn try_from(value: Protocol) -> Result<Self, Self::Error> {
+        match value {
+            Protocol {
+                name,
+                webdav,
+                webapp,
+                datatx,
+                additional_protocols,
+                ..
+            } if name == "multi" => Ok(Self {
+                webdav,
+                webapp,
+                datatx,
+                additional_protocols,
+            }),
+            _ => Err(ReceiveShareError::UnsupportedShare("Unsupported protocol".to_string())),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

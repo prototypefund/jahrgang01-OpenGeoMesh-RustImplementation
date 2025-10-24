@@ -51,6 +51,10 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
             ))),
         }
     }
+
+    fn resource_types(&self) -> &'static [&'static str] {
+        &[Self::Item::RESOURCE_TYPE]
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

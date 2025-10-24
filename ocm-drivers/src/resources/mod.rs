@@ -39,6 +39,10 @@ pub mod fs {
 
             FsResource::try_from((path, &self.base_path))
         }
+
+        fn resource_types(&self) -> &'static [&'static str] {
+            &["file", "folder"]
+        }
     }
 
     #[derive(Debug, Clone, Serialize)]

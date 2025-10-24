@@ -1,7 +1,6 @@
 use axum::{Router, error_handling::HandleErrorLayer};
 use http::StatusCode;
 
-use ocm_drivers::{protocols::Protocol, resources::ogcapi::CollectionResource};
 #[cfg(feature = "ogcapi")]
 use ocm_drivers::protocols::opengeomesh::OpenGeoMesh;
 #[cfg(feature = "webdav")]
@@ -12,12 +11,18 @@ use ocm_drivers::resources::fs::Fs;
 use ocm_drivers::resources::ogcapi::OgcApi;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
+use ocm_drivers::{
+    protocols::{Protocol, opengeomesh::OpenGeoMeshProxy},
+    resources::ogcapi::CollectionResource,
+};
 #[cfg(feature = "ogcapi")]
 use ocm_server_axum::http_client::ReqwestClient;
+use ocm_types::common::ShareType;
 #[cfg(feature = "webdav")]
 use std::env::home_dir;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
+use std::{collections::HashMap, sync::Arc};
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
@@ -25,9 +30,12 @@ use ocm_server_axum::{
     api::user_api, auth::HtpasswdLayer, discovery::discovery, notifications::notifications,
     shares::receiving_server,
 };
-use opencloudmesh::drivers::shares::{InMemorySentShareRepo, InMemoryShareRepo};
 #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
 use opencloudmesh::drivers::users::InMemoryUserRepo;
+use opencloudmesh::drivers::{
+    resources::ResourceRepo,
+    shares::{InMemorySentShareRepo, InMemoryShareRepo},
+};
 use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
@@ -85,7 +93,9 @@ async fn main() {
     let received_shares = InMemoryShareRepo::default();
 
     #[cfg(feature = "ogcapi")]
-    let protocol = OpenGeoMesh::new("/ogm".parse().unwrap(), sent_shares.clone());
+    let protocol = OpenGeoMesh::new("/ogm".parse().unwrap());
+
+    let supported_protocols: Arc<Vec<Box<dyn Protocol>>> = Arc::new(vec![Box::new(protocol)]);
 
     // TODO this should be taken from some config
     let trusted_fqdns = vec![
@@ -111,11 +121,19 @@ async fn main() {
     let require_signature = false;
 
     let app = Router::new()
-        .merge(discovery(scheme, require_signature, vec![protocol.resource_type()]).await)
+        .merge(
+            discovery(
+                scheme,
+                require_signature,
+                provided_resources_and_protocols(&resource_repo, &supported_protocols),
+            )
+            .await,
+        )
         .merge(receiving_server(
             received_shares.clone(),
             users.clone(),
             require_signature,
+            supported_protocols.clone(),
         ))
         .merge(notifications(
             sent_shares.clone(),
@@ -129,10 +147,10 @@ async fn main() {
     let app = app.nest(
         "/sharing/",
         user_api(
-            sent_shares,
+            sent_shares.clone(),
             received_shares.clone(),
-            resource_repo,
-            protocol.clone(),
+            resource_repo.clone(),
+            supported_protocols.clone(),
             allow_http_fallback,
             scheme,
         )
@@ -142,7 +160,7 @@ async fn main() {
     #[cfg(feature = "webdav")]
     let app = app.nest_service("/dav/", protocol);
     #[cfg(feature = "ogcapi")]
-    let app = app.nest_service("/ogm/", protocol);
+    let app = app.nest_service("/ogm/", OpenGeoMeshProxy::new(sent_shares));
     #[cfg(all(feature = "ogcapi", feature = "htpasswd-users"))]
     let app = app.nest_service(
         "/sharing/ogc/",
@@ -156,6 +174,31 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
+}
+
+fn provided_resources_and_protocols(
+    resource_repo: &impl ResourceRepo,
+    supported_protocols: &Vec<Box<dyn Protocol>>,
+) -> Vec<ocm_types::discovery::Resource> {
+    resource_repo
+        .resource_types()
+        .iter()
+        .map(|resource_type| {
+            // FIXME filter for protocols supporting given resource
+            let protocols = supported_protocols.iter().map(|protocol| {
+                (
+                    protocol.identifier().to_owned(),
+                    protocol.endpoint().to_string(),
+                )
+            });
+
+            ocm_types::discovery::Resource {
+                name: resource_type.to_string(),
+                share_types: vec![ShareType::User],
+                protocols: HashMap::from_iter(protocols),
+            }
+        })
+        .collect()
 }
 
 async fn handle_box_error(err: tower::BoxError) -> (StatusCode, String) {

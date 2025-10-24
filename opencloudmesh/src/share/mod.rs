@@ -9,6 +9,8 @@ pub const SHARE_ENDPOINT: &str = "/shares";
 
 #[cfg(test)]
 mod tests {
+    use std::str::FromStr;
+
     use http::Uri;
     use ocm_types::{
         discovery::{Capability, Criterium, Discovery},
@@ -19,15 +21,16 @@ mod tests {
     use crate::{
         common::HttpClient,
         drivers::{
+            protocols::Protocol,
             resources::Resource,
-            shares::{InMemoryShareRepo, ShareRepo},
+            shares::{InMemoryShareRepo, ReceivedShareRepo},
             users::{InMemoryUserRepo, User, UserRepo},
         },
     };
 
     use super::*;
 
-    struct TestClient<U: UserRepo, R: ShareRepo> {
+    struct TestClient<U: UserRepo, R: ReceivedShareRepo> {
         pub users: U,
         pub received_shares: R,
     }
@@ -56,9 +59,39 @@ mod tests {
         }
     }
 
-    impl HttpClient
-        for TestClient<InMemoryUserRepo, InMemoryShareRepo>
-    {
+    #[derive(Debug, Clone)]
+    struct TestProtocol(Uri);
+
+    impl Protocol for TestProtocol {
+
+        fn new(endpoint: Uri) -> Self
+        where
+            Self: Sized,
+        {
+            Self(endpoint)
+        }
+
+        fn share_resource(
+            &self,
+            _provider_id: &crate::drivers::shares::ProviderId,
+        ) -> Result<ocm_types::share::Protocol, &'static str> {
+            Ok(ocm_types::share::Protocol {
+                name: "multi".to_string(),
+                ..Default::default()
+            })
+        }
+
+        fn identifier(&self) -> &'static str
+        {
+            "test-protocol"
+        }
+
+        fn endpoint(&self) -> &Uri {
+            &self.0
+        }
+    }
+
+    impl HttpClient for TestClient<InMemoryUserRepo, InMemoryShareRepo> {
         async fn get(&self, _url: &Uri) -> Result<String, String> {
             println!("Sharing tests should not require discovery");
             Err("NOT_FOUND".to_string())
@@ -67,11 +100,13 @@ mod tests {
         async fn post(&self, url: &Uri, body: serde_json::Value) -> Result<String, String> {
             match url.to_string().as_str() {
                 "https://test-receiver.example.org/shares" => receive_share(
+                    // &TestClient::new(),
                     &self.received_shares,
                     &self.users,
                     "test-receiver.example.org",
                     serde_json::from_value(body).unwrap(),
                     vec![Criterium::HttpRequestSignatures],
+                    &vec![Box::new(TestProtocol::new(Uri::from_str("/something").unwrap()))],
                     Some("test-provider.example.org".into()),
                 )
                 .await
@@ -111,10 +146,7 @@ mod tests {
     }
 
     async fn send_receive_share(
-        http_client: TestClient<
-            InMemoryUserRepo,
-            InMemoryShareRepo,
-        >,
+        http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo>,
         receiving_server: &Discovery,
     ) {
         let new_share = NewShare {
@@ -184,8 +216,8 @@ mod tests {
             &TestResource(),
             protocol,
         )
-            .await
-            .expect("Share should have been created");
+        .await
+        .expect("Share should have been created");
 
         // check if received share is stored
         let received_share = http_client

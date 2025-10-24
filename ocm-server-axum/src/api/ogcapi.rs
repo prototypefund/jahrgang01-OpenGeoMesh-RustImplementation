@@ -27,7 +27,7 @@ use ogcapi_types::common::{
 };
 use opencloudmesh::{
     discovery::discover,
-    drivers::{shares::ShareRepo, users::User},
+    drivers::{shares::ReceivedShareRepo, users::User},
 };
 use serde_json::json;
 use tower::Service;
@@ -35,8 +35,8 @@ use tower_allowed_hosts::Host;
 
 use crate::http_client::ReqwestClient;
 
-pub fn ogcapi<R: ShareRepo + 'static>(received_shares: R) -> Router {
-    let collection_service = OgcApiCollection {
+pub fn ogcapi<R: ReceivedShareRepo + 'static>(received_shares: R) -> Router {
+    let collection_service = ReceivedOgcApiCollections {
         received_shares: received_shares.clone(),
     };
 
@@ -106,7 +106,7 @@ async fn get_api<R>(
     Extension(Host(_ocm_server_address)): Extension<Host>,
 ) -> impl IntoResponse
 where
-    R: ShareRepo,
+    R: ReceivedShareRepo,
 {
     // TODO construct OpenAPI Spec based on layers accessible to the authenticated user
     Json(json!({}))
@@ -119,7 +119,7 @@ async fn get_collections<R>(
     Extension(Host(ocm_server_address)): Extension<Host>,
 ) -> impl IntoResponse
 where
-    R: ShareRepo,
+    R: ReceivedShareRepo,
 {
     let recipient = format!("{}@{ocm_server_address}", user.id)
         .try_into()
@@ -184,11 +184,11 @@ where
 }
 
 #[derive(Clone)]
-struct OgcApiCollection<R: ShareRepo + 'static> {
+struct ReceivedOgcApiCollections<R: ReceivedShareRepo + 'static> {
     received_shares: R,
 }
 
-impl<R: ShareRepo> Service<Request> for OgcApiCollection<R> {
+impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
     type Response = Response;
 
     type Error = Infallible;
@@ -266,14 +266,8 @@ impl<R: ShareRepo> Service<Request> for OgcApiCollection<R> {
                 Ok(p) => p,
                 Err(e) => {
                     return Ok((
-                        StatusCode::NOT_FOUND,
-                        Json(Error {
-                            message: "INVALID_SHARE_PROTOCOL".to_string(),
-                            validation_errors: vec![ValidationError {
-                                name: None,
-                                message: Some(e.to_string()),
-                            }],
-                        }),
+                        StatusCode::BAD_GATEWAY,
+                        Json(Error::from(e)),
                     )
                         .into_response());
                 }

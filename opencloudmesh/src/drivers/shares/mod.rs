@@ -15,7 +15,7 @@ use serde::Serialize;
 ///
 /// > **Note:** This trait might separated for sent and received shares in future
 /// > releases.
-pub trait ShareRepo: Debug + Clone + Send + Sync {
+pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
     /// Store a new share.
     fn insert(
         &self,
@@ -114,7 +114,7 @@ pub struct InMemoryShareRepo {
     map: Arc<Mutex<HashMap<(SendingServer, ProviderId), NewShare>>>,
 }
 
-impl ShareRepo for InMemoryShareRepo {
+impl ReceivedShareRepo for InMemoryShareRepo {
     async fn insert(&self, sending_server: SendingServer, share: NewShare) -> Result<Option<NewShare>, ShareRepoError> {
         Ok(self
             .map

@@ -12,7 +12,7 @@ use ocm_types::{
 
 use crate::{
     common::HttpClient,
-    drivers::shares::{SentShareRepo, ShareRepo, ShareRepoError},
+    drivers::shares::{SentShareRepo, ReceivedShareRepo, ShareRepoError},
 };
 
 /// Uri of the notifications endpoint.
@@ -66,7 +66,7 @@ pub async fn send_notification(
 }
 
 /// Receive a notification from an OCM Server
-pub async fn receive_notification<SS: SentShareRepo, R: ShareRepo>(
+pub async fn receive_notification<SS: SentShareRepo, R: ReceivedShareRepo>(
     sent_shares: &SS,
     received_shares: &R,
     //FIXME this should be "validated notification sender"
@@ -174,7 +174,7 @@ mod tests {
 
     use super::*;
 
-    struct TestClient<R: ShareRepo, S: SentShareRepo> {
+    struct TestClient<R: ReceivedShareRepo, S: SentShareRepo> {
         pub received_shares: R,
         pub sent_shares: S,
     }
