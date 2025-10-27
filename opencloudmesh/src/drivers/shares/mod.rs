@@ -15,10 +15,8 @@ use super::protocols::MultiProtocolProperties;
 
 pub type ReceivedShare = (NewShare, MultiProtocolProperties);
 
-/// Implement this trait to persist sent and received shares.
+/// Implement this trait to persist received shares.
 ///
-/// > **Note:** This trait might separated for sent and received shares in future
-/// > releases.
 pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
     /// Store a new share.
     fn insert(

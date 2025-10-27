@@ -19,10 +19,7 @@ pub trait SentShareRepo: Debug + Clone + Send + Sync {
         Output = Result<Option<(NewShare, Self::ResourceType)>, ShareRepoError>,
     > + std::marker::Send
     + std::marker::Sized;
-    /// Get a share by [SendingServer] and provider_id
-    ///
-    /// As the ProviderId is only unique per [SendingServer], it is not sufficient to identify a
-    /// share.
+    /// Get a share by provider_id
     fn get(
         &self,
         provider_id: &str,

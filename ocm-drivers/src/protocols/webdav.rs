@@ -126,7 +126,7 @@ fn get_webdav_properties(new_share: &NewShare) -> Option<WebDavProperties> {
     new_share.protocol.webdav.clone()
 }
 
-/// This provides access to Sent Shares via the [OpenGeoMesh] protocol for Receiving Servers.
+/// This provides access to Sent Shares via the WebDAV protocol for Receiving Servers.
 #[derive(Debug, Clone)]
 pub struct WebdavProxy<S: SentShareRepo> {
     sent_shares: S,

@@ -18,10 +18,10 @@ use crate::drivers::{
     };
 /// Receive a share from a remote sender.
 ///
-/// If the received share is acceptable the share is stored in the provided [ShareRepo].
+/// If the received share is acceptable the share is stored in the provided [ReceivedShareRepo].
 /// Success or Errors are returned as OCM Types.
 ///
-/// * `share_repo` acceptable received shares are stored in this share repo
+/// * `received_share_repo` acceptable received shares are stored in this share repo
 /// * `user_repo` the provided [UserRepo] is used to check if the recipient exists on this server.
 /// * `ocm_server_fqdn` the fqdn of the OCM Server is used to check if the fqdn of the recipient matches.
 /// * `new_share` the received share

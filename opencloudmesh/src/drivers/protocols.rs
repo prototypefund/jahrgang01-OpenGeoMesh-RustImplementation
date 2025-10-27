@@ -15,8 +15,10 @@ pub trait Protocol: Send + Sync + 'static {
     where
         Self: Sized;
 
-    /// Share a resource using this [Protocol]. Returns the necessary metadata to access the shared
-    /// resource.
+    /// Share a resource using this [Protocol]. 
+    ///
+    /// Returns the necessary metadata to access the shared resource and a hash of the 
+    /// shared key.
     fn share_resource(
         &self,
         provider_id: &ProviderId,

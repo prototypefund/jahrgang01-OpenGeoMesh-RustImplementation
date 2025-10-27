@@ -75,15 +75,17 @@ mod tests {
             &self,
             _provider_id: &crate::drivers::shares::ProviderId,
         ) -> Result<MultiProtocolProperties, &'static str> {
-            Ok(MultiProtocolProperties {
-                additional_protocols: HashMap::from_iter([(
-                    TestProtocol::new(self.endpoint().to_owned())
-                        .identifier()
-                        .to_string(),
-                    Value::Null,
-                )]),
-                ..Default::default()
-            })
+            Ok(
+                MultiProtocolProperties {
+                    additional_protocols: HashMap::from_iter([(
+                        TestProtocol::new(self.endpoint().to_owned())
+                            .identifier()
+                            .to_string(),
+                        Value::Null,
+                    )]),
+                    ..Default::default()
+                },
+            )
         }
 
         fn endpoint(&self) -> &Uri {
@@ -174,9 +176,10 @@ mod tests {
         http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo>,
         receiving_server: &Discovery,
     ) {
-
         let test_protocol = TestProtocol::new("/test".parse().unwrap());
-        let protocol = test_protocol.share_resource(&"test".to_string().into()).unwrap();
+        let protocol = test_protocol
+            .share_resource(&"test".to_string().into())
+            .unwrap();
 
         let new_share = NewShare {
             share_with: "recipient@test-receiver.example.org".try_into().unwrap(),
