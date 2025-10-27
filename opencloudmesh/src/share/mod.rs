@@ -14,7 +14,7 @@ mod tests {
     use http::Uri;
     use ocm_types::{
         discovery::{Capability, Criterium, Discovery},
-        share::{NewShare, WebDavPermissions},
+        share::NewShare,
     };
     use serde::Serialize;
     use serde_json::Value;
@@ -22,7 +22,7 @@ mod tests {
     use crate::{
         common::HttpClient,
         drivers::{
-            protocols::Protocol,
+            protocols::{MultiProtocolProperties, Protocol},
             resources::Resource,
             shares::{InMemoryShareRepo, ReceivedShareRepo},
             users::{InMemoryUserRepo, User, UserRepo},
@@ -74,9 +74,8 @@ mod tests {
         fn share_resource(
             &self,
             _provider_id: &crate::drivers::shares::ProviderId,
-        ) -> Result<ocm_types::share::Protocol, &'static str> {
-            Ok(ocm_types::share::Protocol {
-                name: "multi".to_string(),
+        ) -> Result<MultiProtocolProperties, &'static str> {
+            Ok(MultiProtocolProperties {
                 additional_protocols: HashMap::from_iter([(
                     TestProtocol::new(self.endpoint().to_owned())
                         .identifier()
@@ -192,7 +191,7 @@ mod tests {
             resource_type: "test-resource".to_string(),
             expiration: None,
             code: None,
-            protocol: protocol.clone(),
+            protocol: protocol.clone().into(),
         };
 
         // check if share for non-existing recipient is rejected

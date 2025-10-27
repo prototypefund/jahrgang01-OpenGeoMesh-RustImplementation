@@ -3,10 +3,16 @@ use http::{
     uri::{Builder, InvalidUri},
 };
 use ocm_types::{
-    common::OcmAddress, discovery::{Capability, Discovery}, error::{Error, ValidationError}, share::{NewShare, Protocol, ShareCreationResponse}
+    common::OcmAddress,
+    discovery::{Capability, Discovery},
+    error::{Error, ValidationError},
+    share::{NewShare, Protocol, ShareCreationResponse},
 };
 
-use crate::{common::HttpClient, drivers::{resources::Resource, shares::ShareRepoError}};
+use crate::{
+    common::HttpClient,
+    drivers::{protocols::MultiProtocolProperties, resources::Resource, shares::ShareRepoError},
+};
 
 use super::SHARE_ENDPOINT;
 
@@ -26,7 +32,7 @@ pub async fn send_share(
     receiving_server: &Discovery,
     receiving_party: OcmAddress,
     resource: &impl Resource,
-    protocol: Protocol,
+    protocol: MultiProtocolProperties,
 ) -> Result<(NewShare, ShareCreationResponse), SendShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
@@ -56,7 +62,7 @@ pub async fn send_share(
                 .authority()
                 .map(|host| host.as_str())
                 .unwrap_or(""),
-           receiving_party 
+            receiving_party
         )))?
     }
 
@@ -64,7 +70,11 @@ pub async fn send_share(
         Err(SendShareError::RecievingServerNotEnabled)?
     };
 
-    let mut new_share = NewShare {
+    // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
+    // shares to "legacy webdav" shares if "protocol-object" is not supported bei the server.
+    let protocol = try_convert_to_legacy_share(protocol, receiving_server)?;
+
+    let new_share = NewShare {
         share_with: receiving_party,
         name: resource.name().to_string(),
         description: None,
@@ -81,11 +91,6 @@ pub async fn send_share(
         code: None,
         protocol,
     };
-
-    // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
-    // shares to "legacy webdav" shares if "protocol-object" is not supported bei the server.
-    // TODO should this be done here or left to the caller?
-    try_convert_to_legacy_share(&mut new_share, receiving_server)?;
 
     // To create a Share, the Sending Server SHOULD make a HTTP POST request
 
@@ -207,32 +212,38 @@ impl From<ShareRepoError> for SendShareError {
 
 #[allow(deprecated)] // using deprecated api to support legacy protocol versions
 fn try_convert_to_legacy_share(
-    new_share: &mut NewShare,
+    protocol: MultiProtocolProperties,
     recieving_server: &ocm_types::discovery::Discovery,
-) -> Result<(), SendShareError> {
+) -> Result<Protocol, SendShareError> {
     if recieving_server
         .capabilities
         .as_ref()
         .is_none_or(|c| !c.contains(&Capability::ProtocolObject))
-        && &new_share.protocol.name == "multi"
     {
-        if new_share.protocol.webapp.is_some()
-            || new_share.protocol.datatx.is_some()
-            || !new_share.protocol.additional_protocols.is_empty()
+        if protocol.webapp.is_some()
+            || protocol.datatx.is_some()
+            || !protocol.additional_protocols.is_empty()
         {
             Err(SendShareError::VersionCompatiblity(
                 "OCM v1.0 does not support multi protocol".to_string(),
-            ))?;
-        } else if let Some(webdav) = new_share.protocol.webdav.clone() {
-            new_share.protocol.name = "webdav".to_string();
-            new_share.protocol.options = Some(
+            ))
+        } else if let Some(webdav) = protocol.webdav.clone() {
+            Ok(Protocol{
+            name: "webdav".to_string(),
+            options: Some(
                 webdav
                     .try_into()
                     .map_err(|e| SendShareError::VersionCompatiblity(
                         format!("failed to convert multi webdav share to legacy webdav share to support v1.0 OCM recipient: {e}"))
                     )?,
-            );
+            ),
+                ..Default::default()
+
+            })
+        } else {
+            panic!("Got empty protocol object: {protocol:?}");
         }
-    };
-    Ok(())
+    } else {
+        Ok(protocol.into())
+    }
 }

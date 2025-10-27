@@ -5,7 +5,6 @@ pub use ogcapi::ogcapi;
 
 use std::sync::Arc;
 
-
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -170,25 +169,23 @@ where
 
     let provider_id: ProviderId = Uuid::new_v4().to_string().into();
 
-    // let share_protocol = state
-    //     .protocol
-    //     .share_resource(&resource, &provider_id)
-    //     .map_err(|e| {
-    //         (
-    //             StatusCode::INTERNAL_SERVER_ERROR,
-    //             Json(ocm_types::error::Error {
-    //                 message: format!("Failed to create share service: {e}"),
-    //                 validation_errors: vec![],
-    //             }),
-    //         )
-    //     })?;
-
     // FIXME
     let protocol = state
         .supported_protocols
-        .first()
+        .iter()
+        .filter_map(|protocol| {
+            if protocol
+                .supported_resource_types()
+                .contains(&resource.resource_type())
+            {
+                protocol.share_resource(&provider_id).ok()
+            } else {
+                None
+            }
+        })
+        .reduce(|acc, protocol| acc.merge(protocol))
         .expect("No transfer protocol supported for this resource");
-    let share_protocol = protocol.share_resource(&provider_id).unwrap();
+
 
     let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
         .try_into()
@@ -209,7 +206,7 @@ where
         &receiving_server,
         send_share_request.share_with,
         &resource,
-        share_protocol,
+        protocol,
     )
     .await
     .map_err(|e| (e.status_code(), Json(e.into())))?;

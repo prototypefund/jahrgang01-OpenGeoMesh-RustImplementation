@@ -20,7 +20,7 @@ pub trait Protocol: Send + Sync + 'static {
     fn share_resource(
         &self,
         provider_id: &ProviderId,
-    ) -> Result<ocm_types::share::Protocol, &'static str>;
+    ) -> Result<MultiProtocolProperties, &'static str>;
 
     fn endpoint(&self) -> &Uri;
 
@@ -48,7 +48,12 @@ impl MultiProtocolProperties {
     /// Combines multiple NormalizedProtocolProperties into one. Picks the first value on
     /// duplicates.
     pub fn merge(self, mut other: Self) -> Self {
-        let Self { webdav, webapp, datatx, additional_protocols } = self;
+        let Self {
+            webdav,
+            webapp,
+            datatx,
+            additional_protocols,
+        } = self;
         other.additional_protocols.extend(additional_protocols);
         Self {
             webdav: webdav.or(other.webdav),
@@ -59,10 +64,31 @@ impl MultiProtocolProperties {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.webdav.is_none() & self.webapp.is_none() & self.datatx.is_none() & self.additional_protocols.is_empty()
+        self.webdav.is_none()
+            & self.webapp.is_none()
+            & self.datatx.is_none()
+            & self.additional_protocols.is_empty()
     }
 }
 
+impl From<MultiProtocolProperties> for ocm_types::share::Protocol {
+    fn from(value: MultiProtocolProperties) -> Self {
+        let MultiProtocolProperties {
+            webdav,
+            webapp,
+            datatx,
+            additional_protocols,
+        } = value;
+        ocm_types::share::Protocol {
+            name: "multi".to_string(),
+            webdav,
+            webapp,
+            datatx,
+            additional_protocols,
+            ..Default::default()
+        }
+    }
+}
 
 /// extract protocol properties for a given protocol identifier like `webdav` or `webapp` from a
 /// share.
@@ -88,7 +114,6 @@ pub fn get_share_protocol<'a>(
     };
     protocol_properties
 }
-
 
 pub enum ProtocolError {
     /// Protocol not supported for this share

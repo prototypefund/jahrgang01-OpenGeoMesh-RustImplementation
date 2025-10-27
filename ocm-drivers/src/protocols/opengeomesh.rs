@@ -41,14 +41,13 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
     fn share_resource(
         &self,
         provider_id: &opencloudmesh::drivers::shares::ProviderId,
-    ) -> Result<ocm_types::share::Protocol, &'static str> {
+    ) -> Result<MultiProtocolProperties, &'static str> {
         let properties = OpenGeoMeshProperties {
             uri: String::from(provider_id.to_owned()),
             shared_secret: "dummy".to_string(),
         };
 
-        Ok(ocm_types::share::Protocol {
-            name: "multi".to_string(),
+        Ok(MultiProtocolProperties {
             additional_protocols: HashMap::from_iter(vec![(
                 IDENTIFIER.to_string(),
                 json!(properties),

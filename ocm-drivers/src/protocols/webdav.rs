@@ -52,7 +52,7 @@ impl Protocol for Webdav<FsResource> {
     fn share_resource(
         &self,
         provider_id: &ProviderId,
-    ) -> Result<ocm_types::share::Protocol, &'static str> {
+    ) -> Result<MultiProtocolProperties, &'static str> {
         let webdav_properties = WebDavProperties {
             uri: provider_id.to_owned().into(),
             // FIXME
@@ -60,8 +60,7 @@ impl Protocol for Webdav<FsResource> {
             permissions: vec![WebDavPermissions::Read],
             requirements: vec![],
         };
-        Ok(ocm_types::share::Protocol {
-            name: "multi".to_string(),
+        Ok(MultiProtocolProperties {
             webdav: Some(webdav_properties),
             ..Default::default()
         })
