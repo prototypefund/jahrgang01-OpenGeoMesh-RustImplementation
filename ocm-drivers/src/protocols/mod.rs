@@ -10,7 +10,10 @@ pub use opencloudmesh::drivers::protocols::Protocol;
 use opencloudmesh::drivers::protocols::ProtocolError;
 
 trait ProtocolExt: Protocol {
-    fn resolve_protocol_endpoint(&self, sending_server: &Discovery) -> Result<String, ProtocolError> {
+    fn resolve_protocol_endpoint(
+        &self,
+        sending_server: &Discovery,
+    ) -> Result<String, ProtocolError> {
         let protocol_endpoint = sending_server
         .resource_types
         .iter()

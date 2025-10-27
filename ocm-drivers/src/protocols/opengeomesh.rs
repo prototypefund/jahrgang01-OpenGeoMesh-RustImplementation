@@ -1,9 +1,10 @@
 use ocm_types::{discovery::Discovery, share::NewShare};
 use opencloudmesh::drivers::{
-    protocols::{get_share_protocol, MultiProtocolProperties, ProtocolError},
+    protocols::{MultiProtocolProperties, ProtocolError, get_share_protocol},
     resources::Resource,
     shares::{SentShareRepo, ShareRepoError},
 };
+use prefixed_api_key::{PrefixedApiKeyController, rand::rngs::OsRng, sha2::Sha256};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::{
@@ -26,15 +27,23 @@ const IDENTIFIER: &str = "opengeomesh";
 pub struct OpenGeoMesh<R: Resource + Send + Sync> {
     endpoint: Uri,
     res: PhantomData<R>,
+    key_controller: PrefixedApiKeyController<OsRng, Sha256>,
 }
 
-impl ProtocolExt for OpenGeoMesh<CollectionResource>{}
+impl ProtocolExt for OpenGeoMesh<CollectionResource> {}
 
 impl Protocol for OpenGeoMesh<CollectionResource> {
     fn new(endpoint: Uri) -> Self {
         Self {
             endpoint,
             res: PhantomData,
+            key_controller: PrefixedApiKeyController::configure()
+                .prefix("ogm".to_string())
+                .default_lengths()
+                .seam_defaults()
+                .rng_osrng()
+                .finalize()
+                .expect("Failed to setup PrefixedApiKeyController"),
         }
     }
 
@@ -42,9 +51,10 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
         &self,
         provider_id: &opencloudmesh::drivers::shares::ProviderId,
     ) -> Result<MultiProtocolProperties, &'static str> {
+        let shared_key = self.key_controller.generate_key();
         let properties = OpenGeoMeshProperties {
             uri: String::from(provider_id.to_owned()),
-            shared_secret: "dummy".to_string(),
+            shared_secret: shared_key.to_string(),
         };
 
         Ok(MultiProtocolProperties {

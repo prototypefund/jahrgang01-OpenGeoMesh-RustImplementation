@@ -1,6 +1,9 @@
 use http::Uri;
 use ogcapi_types::common::{Collection, Collections, Linked};
-use opencloudmesh::{common::HttpClient, drivers::resources::{Resource, ResourceError, ResourceRepo}};
+use opencloudmesh::{
+    common::HttpClient,
+    drivers::resources::{Resource, ResourceError, ResourceRepo},
+};
 use serde::Serialize;
 
 #[derive(Debug, Clone)]
@@ -23,9 +26,9 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
 
     async fn get_resource(&self, resource_id: &str) -> Result<Self::Item, ResourceError> {
         // TODO this should be resolved from ogcapi root path
-        let collection_uri = format!("{}/collections", self.endpoint).parse().map_err(
-            |e: http::uri::InvalidUri| ResourceError::InvalidResourceId(e.to_string()),
-        )?;
+        let collection_uri = format!("{}/collections", self.endpoint)
+            .parse()
+            .map_err(|e: http::uri::InvalidUri| ResourceError::InvalidResourceId(e.to_string()))?;
         match self.http_client.get(&collection_uri).await {
             Ok(response) => {
                 let collections: Collections = serde_json::from_str(&response)
@@ -35,9 +38,13 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
                     .into_iter()
                     .find(|c| c.id == resource_id)
                     .ok_or(ResourceError::NotFound)?;
-                let mut uri = collection.links.get_base_url().ok_or(
-                    ResourceError::InvalidResource("Missing Base Url".to_string()),
-                )?;
+                let mut uri =
+                    collection
+                        .links
+                        .get_base_url()
+                        .ok_or(ResourceError::InvalidResource(
+                            "Missing Base Url".to_string(),
+                        ))?;
                 // drop query of base path
                 uri.set_query(None);
 

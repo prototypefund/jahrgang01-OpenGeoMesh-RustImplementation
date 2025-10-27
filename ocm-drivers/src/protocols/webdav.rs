@@ -16,6 +16,7 @@ use opencloudmesh::drivers::{
     resources::Resource,
     shares::{ProviderId, SentShareRepo},
 };
+use prefixed_api_key::{PrefixedApiKeyController, rand::rngs::OsRng, sha2::Sha256};
 use tower::Service;
 
 use crate::{protocols::Protocol, resources::fs::FsResource};
@@ -28,6 +29,7 @@ const IDENTIFIER: &str = "webdav";
 pub struct Webdav<R> {
     endpoint: Uri,
     res: PhantomData<R>,
+    key_controller: PrefixedApiKeyController<OsRng, Sha256>,
 }
 
 impl<R> std::fmt::Debug for Webdav<R> {
@@ -46,6 +48,13 @@ impl Protocol for Webdav<FsResource> {
         Self {
             endpoint,
             res: PhantomData,
+            key_controller: PrefixedApiKeyController::configure()
+                .prefix("ogm".to_string())
+                .default_lengths()
+                .seam_defaults()
+                .rng_osrng()
+                .finalize()
+                .expect("Failed to setup PrefixedApiKeyController"),
         }
     }
 
@@ -53,10 +62,14 @@ impl Protocol for Webdav<FsResource> {
         &self,
         provider_id: &ProviderId,
     ) -> Result<MultiProtocolProperties, &'static str> {
+        let shared_key = self.key_controller.generate_key();
         let webdav_properties = WebDavProperties {
             uri: provider_id.to_owned().into(),
-            // FIXME
-            shared_secret: Some(format!("{}:dummy", provider_id.as_ref())),
+            shared_secret: Some(format!(
+                "{}:{}",
+                provider_id.as_ref(),
+                shared_key.to_string()
+            )),
             permissions: vec![WebDavPermissions::Read],
             requirements: vec![],
         };
@@ -174,7 +187,9 @@ impl<S: SentShareRepo<ResourceType = FsResource> + 'static> Service<Request<axum
                         .webdav
                         .as_ref()
                         .and_then(|wp| wp.shared_secret.as_ref())
-                        .is_some_and(|secret| secret.split_once(':').unwrap().1 == token.trim_end_matches(':'))
+                        .is_some_and(|secret| {
+                            secret.split_once(':').unwrap().1 == token.trim_end_matches(':')
+                        })
                 {
                     WebdavShareProxy::try_from(&share)
                 } else {

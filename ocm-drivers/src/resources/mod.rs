@@ -23,10 +23,7 @@ pub mod fs {
     impl ResourceRepo for Fs {
         type Item = FsResource;
 
-        async fn get_resource(
-            &self,
-            resource_id: &str,
-        ) -> Result<FsResource, ResourceError> {
+        async fn get_resource(&self, resource_id: &str) -> Result<FsResource, ResourceError> {
             let path: PathBuf = resource_id.into();
             dbg!(&path);
             let path = path.canonicalize()?;

@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex};
 use crate::users::{User, UserRepo, UserRepoError};
 use uzers::{Users, UsersCache};
 
-
 #[derive(Clone)]
 pub struct UnixUserRepo {
     users: Arc<Mutex<UsersCache>>,
@@ -35,10 +34,7 @@ impl From<UzersUser> for User {
 }
 
 impl UserRepo for UnixUserRepo {
-    async fn insert(
-        &self,
-        _user: User,
-    ) -> Result<Option<User>, UserRepoError> {
+    async fn insert(&self, _user: User) -> Result<Option<User>, UserRepoError> {
         unimplemented!("UnixUserRepo is readonly!")
     }
 
@@ -55,10 +51,7 @@ impl UserRepo for UnixUserRepo {
             .into())
     }
 
-    async fn remove(
-        &self,
-        _user_id: &str,
-    ) -> Result<User, UserRepoError> {
+    async fn remove(&self, _user_id: &str) -> Result<User, UserRepoError> {
         unimplemented!("UnixUserRepo is readonly!")
     }
 }
