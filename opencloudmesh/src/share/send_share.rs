@@ -11,7 +11,7 @@ use ocm_types::{
 
 use crate::{
     common::HttpClient,
-    drivers::{protocols::MultiProtocolProperties, resources::Resource, shares::ShareRepoError},
+    drivers::{protocols::MultiProtocol, resources::Resource, shares::ShareRepoError},
 };
 
 use super::SHARE_ENDPOINT;
@@ -32,7 +32,7 @@ pub async fn send_share(
     receiving_server: &Discovery,
     receiving_party: OcmAddress,
     resource: &impl Resource,
-    protocol: MultiProtocolProperties,
+    protocol: MultiProtocol,
 ) -> Result<(NewShare, ShareCreationResponse), SendShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
@@ -212,7 +212,7 @@ impl From<ShareRepoError> for SendShareError {
 
 #[allow(deprecated)] // using deprecated api to support legacy protocol versions
 fn try_convert_to_legacy_share(
-    protocol: MultiProtocolProperties,
+    protocol: MultiProtocol,
     recieving_server: &ocm_types::discovery::Discovery,
 ) -> Result<Protocol, SendShareError> {
     if recieving_server

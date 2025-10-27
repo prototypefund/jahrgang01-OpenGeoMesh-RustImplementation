@@ -6,11 +6,12 @@ use crate::drivers::resources::Resource;
 
 use super::ShareRepoError;
 
-/// Store Shares provided by this OCM Server
+/// Store Shares sent by this OCM Server
 pub trait SentShareRepo: Debug + Clone + Send + Sync {
+    /// Type of resources which are shared by Shares in this repo.
     type ResourceType: Resource;
 
-    /// Store a new share.
+    /// Store a new share and the resource shared by this share.
     fn insert(
         &self,
         share: NewShare,
@@ -49,6 +50,7 @@ pub trait SentShareRepo: Debug + Clone + Send + Sync {
     + std::marker::Sized;
 }
 
+/// Store sent shares in memory. This is intended for testing only.
 #[derive(Debug, Clone)]
 pub struct InMemorySentShareRepo<R: Resource> {
     map: Arc<Mutex<HashMap<String, (NewShare, R)>>>,

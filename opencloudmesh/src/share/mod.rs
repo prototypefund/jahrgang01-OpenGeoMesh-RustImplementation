@@ -4,7 +4,7 @@ mod send_share;
 pub use receive_share::*;
 pub use send_share::*;
 
-/// Uri for sending or receiving shares
+/// URI for sending or receiving shares
 pub const SHARE_ENDPOINT: &str = "/shares";
 
 #[cfg(test)]
@@ -22,7 +22,7 @@ mod tests {
     use crate::{
         common::HttpClient,
         drivers::{
-            protocols::{MultiProtocolProperties, Protocol},
+            protocols::{MultiProtocol, Protocol},
             resources::Resource,
             shares::{InMemoryShareRepo, ReceivedShareRepo},
             users::{InMemoryUserRepo, User, UserRepo},
@@ -74,9 +74,9 @@ mod tests {
         fn share_resource(
             &self,
             _provider_id: &crate::drivers::shares::ProviderId,
-        ) -> Result<MultiProtocolProperties, &'static str> {
+        ) -> Result<MultiProtocol, &'static str> {
             Ok(
-                MultiProtocolProperties {
+                MultiProtocol {
                     additional_protocols: HashMap::from_iter([(
                         TestProtocol::new(self.endpoint().to_owned())
                             .identifier()
@@ -105,10 +105,10 @@ mod tests {
             _sending_server: &Discovery,
             new_share: &NewShare,
         ) -> Result<
-            crate::drivers::protocols::MultiProtocolProperties,
+            crate::drivers::protocols::MultiProtocol,
             crate::drivers::protocols::ProtocolError,
         > {
-            Ok(crate::drivers::protocols::MultiProtocolProperties {
+            Ok(crate::drivers::protocols::MultiProtocol {
                 additional_protocols: new_share.protocol.additional_protocols.clone(),
                 ..Default::default()
             })

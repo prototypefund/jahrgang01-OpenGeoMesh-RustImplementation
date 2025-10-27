@@ -7,7 +7,7 @@ use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::OcmAddress;
 use ocm_types::share::WebDavPermissions;
 use opencloudmesh::discovery::discover;
-use opencloudmesh::drivers::protocols::MultiProtocolProperties;
+use opencloudmesh::drivers::protocols::MultiProtocol;
 use opencloudmesh::drivers::resources::{Resource, ResourceRepo};
 use opencloudmesh::share::send_share;
 
@@ -38,7 +38,7 @@ async fn main() {
         .try_into()
         .expect("Invalid OCM Address");
 
-    let protocol = MultiProtocolProperties {
+    let protocol = MultiProtocol {
         webdav: Some(dummy_resource_to_webdav(&resource)),
         ..Default::default()
     };

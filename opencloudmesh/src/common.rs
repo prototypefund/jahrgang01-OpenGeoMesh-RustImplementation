@@ -9,7 +9,7 @@ use serde_json::Value;
 /// Make sure to implement timeouts and caching as appropriate to your application.
 ///
 /// >⚠️  **Note:** Currently when implementing this trait you also need to implement http signatures!
-/// > This might be replace by some hyper based client or service trait in future releases.
+/// > This might be replaced by some hyper based client or service trait in future releases.
 pub trait HttpClient {
     fn get(
         &self,

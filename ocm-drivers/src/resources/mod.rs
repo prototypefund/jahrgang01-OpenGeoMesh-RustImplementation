@@ -1,18 +1,28 @@
+//! Provide access to sharable resources on this instance.
+//!
+//! This module contains implementations of the
+//! [Resource](opencloudmesh::drivers::resources::Resource) and
+//! [ResourceRepo](opencloudmesh::drivers::resources::ResourceRepo) traits
+//! in [opencloudmesh] which can be used to build an OCM enabled service.
+
 #[cfg(feature = "ogcapi")]
 pub mod ogcapi;
 
+/// Sharable resources from the local filesystem.
 pub mod fs {
     use std::path::PathBuf;
 
     use opencloudmesh::drivers::resources::{Resource, ResourceError, ResourceRepo};
     use serde::Serialize;
 
+    /// Folder on the local filesystem from within which subfolders or files can be shared.
     #[derive(Debug, Clone)]
     pub struct Fs {
         base_path: PathBuf,
     }
 
     impl Fs {
+        /// Create a [ResourceRepo] based on a folder in the local filesystem.
         pub fn new(base_path: impl Into<PathBuf>) -> Self {
             Self {
                 base_path: base_path.into(),
@@ -23,11 +33,11 @@ pub mod fs {
     impl ResourceRepo for Fs {
         type Item = FsResource;
 
+        /// Get a resource by an identifier specific to this ResourceRepo. 
+        /// The `resource_id` must be a relative path within the `base_path` of this Fs ResourceRepo.
         async fn get_resource(&self, resource_id: &str) -> Result<FsResource, ResourceError> {
             let path: PathBuf = resource_id.into();
-            dbg!(&path);
             let path = path.canonicalize()?;
-            dbg!(&path);
 
             if !path.starts_with(self.base_path.as_path()) || !path.exists() || path.is_symlink() {
                 // FIXME this should provide some information why it was not found?
@@ -42,6 +52,7 @@ pub mod fs {
         }
     }
 
+    /// Shareable File or Folder on the local filesystem.
     #[derive(Debug, Clone, Serialize)]
     pub enum FsResource {
         File(PathBuf),

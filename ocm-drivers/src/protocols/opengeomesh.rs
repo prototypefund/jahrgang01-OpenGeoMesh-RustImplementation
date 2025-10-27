@@ -1,6 +1,8 @@
+//! Share access to geo data.
+
 use ocm_types::{discovery::Discovery, share::NewShare};
 use opencloudmesh::drivers::{
-    protocols::{MultiProtocolProperties, ProtocolError, get_share_protocol},
+    protocols::{MultiProtocol, ProtocolError, get_share_protocol},
     resources::Resource,
     shares::{SentShareRepo, ShareRepoError},
 };
@@ -23,6 +25,7 @@ use crate::{protocols::Protocol, protocols::ProtocolExt, resources::ogcapi::Coll
 
 const IDENTIFIER: &str = "opengeomesh";
 
+/// Protocol to share geo data between OCM Servers.
 #[derive(Clone, Debug)]
 pub struct OpenGeoMesh<R: Resource + Send + Sync> {
     endpoint: Uri,
@@ -50,14 +53,14 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
     fn share_resource(
         &self,
         provider_id: &opencloudmesh::drivers::shares::ProviderId,
-    ) -> Result<MultiProtocolProperties, &'static str> {
+    ) -> Result<MultiProtocol, &'static str> {
         let shared_key = self.key_controller.generate_key();
         let properties = OpenGeoMeshProperties {
             uri: String::from(provider_id.to_owned()),
             shared_secret: shared_key.to_string(),
         };
 
-        Ok(MultiProtocolProperties {
+        Ok(MultiProtocol {
             additional_protocols: HashMap::from_iter(vec![(
                 IDENTIFIER.to_string(),
                 json!(properties),
@@ -78,7 +81,7 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
         &self,
         sending_server: &Discovery,
         new_share: &NewShare,
-    ) -> Result<MultiProtocolProperties, ProtocolError> {
+    ) -> Result<MultiProtocol, ProtocolError> {
         let mut protocol_properties = get_ogm_properties(new_share)?;
         protocol_properties.uri = if protocol_properties
             .uri
@@ -96,7 +99,7 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
         } else {
             protocol_properties.uri
         };
-        Ok(MultiProtocolProperties {
+        Ok(MultiProtocol {
             additional_protocols: HashMap::from_iter([(
                 self.identifier().to_string(),
                 serde_json::to_value(protocol_properties).unwrap(),
@@ -110,7 +113,7 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
     }
 }
 
-/// This provides access to Sent Shares via the [OpenGeoMesh] protocol for Receiving Servers.
+/// This [Service] provides access to Sent Shares via the [OpenGeoMesh] protocol for Receiving Servers.
 #[derive(Debug, Clone)]
 pub struct OpenGeoMeshProxy<S: SentShareRepo> {
     sent_shares: S,
@@ -224,6 +227,7 @@ impl<R: Resource> TryFrom<&(NewShare, R)> for OpenGeoMeshShareProxy {
     }
 }
 
+/// Details necessary to access a remote OpenGeoMesh share.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenGeoMeshProperties {

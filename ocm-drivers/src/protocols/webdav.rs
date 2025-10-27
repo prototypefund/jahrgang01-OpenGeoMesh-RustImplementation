@@ -1,3 +1,5 @@
+//! [Protocol] to share files and folders using [WebDAV](https://datatracker.ietf.org/doc/html/rfc4918).
+//! This is the default protocol used by OpenCloudMesh for Filesharing.
 use std::{
     convert::Infallible,
     marker::PhantomData,
@@ -12,7 +14,7 @@ use http::{Request, Response, StatusCode, Uri, header::AUTHORIZATION, uri::Inval
 use http_body_util::BodyExt;
 use ocm_types::share::{NewShare, WebDavPermissions, WebDavProperties};
 use opencloudmesh::drivers::{
-    protocols::{MultiProtocolProperties, ProtocolError},
+    protocols::{MultiProtocol, ProtocolError},
     resources::Resource,
     shares::{ProviderId, SentShareRepo},
 };
@@ -25,6 +27,10 @@ use super::ProtocolExt;
 
 const IDENTIFIER: &str = "webdav";
 
+/// Protocol to share files and folders using [WebDAV](https://datatracker.ietf.org/doc/html/rfc4918).
+/// This is the default protocol used by OpenCloudMesh for Filesharing.
+///
+/// Currently only tested with Nextcloud.
 #[derive(Clone)]
 pub struct Webdav<R> {
     endpoint: Uri,
@@ -61,7 +67,7 @@ impl Protocol for Webdav<FsResource> {
     fn share_resource(
         &self,
         provider_id: &ProviderId,
-    ) -> Result<MultiProtocolProperties, &'static str> {
+    ) -> Result<MultiProtocol, &'static str> {
         let shared_key = self.key_controller.generate_key();
         let webdav_properties = WebDavProperties {
             uri: provider_id.to_owned().into(),
@@ -73,7 +79,7 @@ impl Protocol for Webdav<FsResource> {
             permissions: vec![WebDavPermissions::Read],
             requirements: vec![],
         };
-        Ok(MultiProtocolProperties {
+        Ok(MultiProtocol {
             webdav: Some(webdav_properties),
             ..Default::default()
         })
@@ -91,7 +97,7 @@ impl Protocol for Webdav<FsResource> {
         &self,
         sending_server: &ocm_types::discovery::Discovery,
         new_share: &NewShare,
-    ) -> Result<MultiProtocolProperties, ProtocolError> {
+    ) -> Result<MultiProtocol, ProtocolError> {
         let mut protocol_properties =
             get_webdav_properties(new_share).ok_or(ProtocolError::NotSupported)?;
 
@@ -111,7 +117,7 @@ impl Protocol for Webdav<FsResource> {
         } else {
             protocol_properties.uri
         };
-        Ok(MultiProtocolProperties {
+        Ok(MultiProtocol {
             webdav: Some(protocol_properties),
             ..Default::default()
         })
@@ -126,7 +132,7 @@ fn get_webdav_properties(new_share: &NewShare) -> Option<WebDavProperties> {
     new_share.protocol.webdav.clone()
 }
 
-/// This provides access to Sent Shares via the WebDAV protocol for Receiving Servers.
+/// [Service] providing access to Sent Shares via the WebDAV protocol for Receiving Servers.
 #[derive(Debug, Clone)]
 pub struct WebdavProxy<S: SentShareRepo> {
     sent_shares: S,

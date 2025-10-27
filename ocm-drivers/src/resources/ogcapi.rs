@@ -1,3 +1,5 @@
+//! Provide OGC API collections as sharable Resources.
+
 use http::Uri;
 use ogcapi_types::common::{Collection, Collections, Linked};
 use opencloudmesh::{
@@ -6,6 +8,7 @@ use opencloudmesh::{
 };
 use serde::Serialize;
 
+/// Sharable resources ("collections") on a [OGC API](https://developer.ogc.org/) Service.
 #[derive(Debug, Clone)]
 pub struct OgcApi<C: HttpClient> {
     http_client: C,
@@ -21,6 +24,7 @@ impl<C: HttpClient> OgcApi<C> {
     }
 }
 
+/// Provides all accessible collections of an OGC API as sharable Resources.
 impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for OgcApi<C> {
     type Item = CollectionResource;
 
@@ -64,6 +68,7 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
     }
 }
 
+/// Sharable [OGC API Collection](https://features.developer.ogc.org/) on a OGC API Server.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct CollectionResource {
     uri: String,

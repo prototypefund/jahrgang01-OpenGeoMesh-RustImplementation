@@ -16,6 +16,6 @@ See [ocm-server-axum](../ocm-server-axum) for an implementation of a service inc
 | Flow | Description | State |
 | --- | --- | --- |
 | Discover | Get properties and capabilites offered by an OCM instance.  | ✓ |
-| Share | Send end receive shares. | ✓ |
+| Share | Send and receive shares. | ✓ |
 | Notifications | Inform sending or receiving instances about changes to shares. | ✓ |
 | Invite Flow | Establish contact between instances based on invites |⏳ |

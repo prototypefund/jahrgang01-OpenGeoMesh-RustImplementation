@@ -3,9 +3,13 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+// TODO Groups
+
 #[derive(Debug, Clone, Default)]
 pub struct User{
+    /// local identifier of this user.
     pub id: String,
+    /// Display name of this user.
     pub name: String,
 }
 

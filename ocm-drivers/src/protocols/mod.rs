@@ -1,4 +1,7 @@
-//! Protocols are used to exchange data between OCM Servers.
+//! Protocols to access shared resources on remote OCM Servers.
+//!
+//! This module contains implementations of the [Protocol] 
+//! trait in [opencloudmesh] which can be used to build an OCM enabled service.
 
 pub mod opengeomesh;
 pub mod webdav;

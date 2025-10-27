@@ -10,43 +10,58 @@ use serde_json::Value;
 
 use super::shares::ProviderId;
 
+/// This trait represents protocols which can be used for data transfer between OCM Servers.
 pub trait Protocol: Send + Sync + 'static {
+    // TODO drop from trait from trait
     fn new(endpoint: Uri) -> Self
     where
         Self: Sized;
 
-    /// Share a resource using this [Protocol]. 
+    /// Share a resource using this protocol.
     ///
-    /// Returns the necessary metadata to access the shared resource and a hash of the 
-    /// shared key.
+    /// Returns the necessary metadata to access the shared resource at the Sending Server,
+    /// including e.g. shared secrets and URLs for accessing the share. URLs can be relative to
+    /// the protocol specific endpoint prefix advertised in discovery.
     fn share_resource(
         &self,
+        // TODO pass resource as ref as well?
         provider_id: &ProviderId,
-    ) -> Result<MultiProtocolProperties, &'static str>;
+    ) -> Result<MultiProtocol, &'static str>;
 
+    /// Protocol specific URL prefix to access resources shared by this OCM Server using this
+    /// protocol.
     fn endpoint(&self) -> &Uri;
 
+    /// Identifier of this protocol used in [Discovery](ocm_types::discovery::Discovery) and in
+    /// [shares](ocm_types::share::NewShare).
+    ///
+    /// Examples: `webdav`, `datatx` or `webapp`
     fn identifier(&self) -> &'static str;
 
+    /// [Resource](super::resources::Resource) types which can be accessed using this protocol.
+    ///
+    /// Examples: `file`, `folder`, `calendar`, ...
     fn supported_resource_types(&self) -> &[&str];
 
+    /// This translates URLs relative to URL prefixes to URLs relative to Sending Server root path.
     fn resolve_client_properties(
         &self,
         sending_server: &Discovery,
         new_share: &NewShare,
-    ) -> Result<MultiProtocolProperties, ProtocolError>;
+    ) -> Result<MultiProtocol, ProtocolError>;
 }
 
-// unifies legacy protocol formats. Should always store resolved absolute protocol endpoints.
+/// unifies legacy protocol formats. Should store resolved absolute protocol endpoints for received
+/// shares.
 #[derive(Debug, Clone, Default)]
-pub struct MultiProtocolProperties {
+pub struct MultiProtocol {
     pub webdav: Option<WebDavProperties>,
     pub webapp: Option<WebAppProperties>,
     pub datatx: Option<DataTxProperties>,
     pub additional_protocols: HashMap<String, Value>,
 }
 
-impl MultiProtocolProperties {
+impl MultiProtocol {
     /// Combines multiple NormalizedProtocolProperties into one. Picks the first value on
     /// duplicates.
     pub fn merge(self, mut other: Self) -> Self {
@@ -73,9 +88,9 @@ impl MultiProtocolProperties {
     }
 }
 
-impl From<MultiProtocolProperties> for ocm_types::share::Protocol {
-    fn from(value: MultiProtocolProperties) -> Self {
-        let MultiProtocolProperties {
+impl From<MultiProtocol> for ocm_types::share::Protocol {
+    fn from(value: MultiProtocol) -> Self {
+        let MultiProtocol {
             webdav,
             webapp,
             datatx,

@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 /// Send and receive shares.
 pub mod share;
 /// Provide and discover capabilities of OCM Servers.
@@ -5,14 +7,13 @@ pub mod discovery;
 /// Notify OCM Servers on changes to shares or users.
 pub mod notifications;
 
-/// traits to provide the protocol implementation with a generic.
+/// Traits to provide the protocol implementation with a generic
 /// HTTP client
 pub mod common;
-/// This crate does not provide backend implementations to store
-/// users and shares. Instead traits with the necessary functionality 
-/// are used.
+/// This crate does not offer persistence for users and shares and no implementations of exchange
+/// protocols. Instead, users are expected to implement the traits in this module for integration
+/// in their application.
 ///
-/// Implement these traits yourself for integration into your application.
-/// See [ocm-drivers](https://docs.rs/ocm-drivers/latest) for examples.
+/// See [ocm-drivers](https://docs.rs/ocm-drivers/latest) for available implementations and examples.
 pub mod drivers;
 

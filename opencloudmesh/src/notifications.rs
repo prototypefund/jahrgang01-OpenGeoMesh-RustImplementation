@@ -78,6 +78,7 @@ pub async fn receive_notification<SS: SentShareRepo, R: ReceivedShareRepo>(
     // spec is unfortunately very thin regarding notifications
     // look at https://github.com/nextcloud/server/blob/master/apps/federatedfilesharing/lib/OCM/CloudFederationProviderFiles.php#L229
     // https://github.com/nextcloud/server/blob/master/apps/cloud_federation_api/lib/Controller/RequestHandlerController.php#L340
+    // TODO document supported notifications (by moving them to an enum?)
     match notification.notification_type.as_str() {
         "SHARE_ACCEPTED" => {
             // TODO "Should this be reflected via states of a share? Can I depend on the SHARE_ACCEPTED notification to be sent at some point?")
@@ -133,6 +134,7 @@ pub async fn receive_notification<SS: SentShareRepo, R: ReceivedShareRepo>(
                     ),
                 })?
                 // TODO switch to stream to delete multiple shares concurrently?
+                // Add API to remove shares by sender to shareRepo?
                 .iter()
             {
                 sent_shares

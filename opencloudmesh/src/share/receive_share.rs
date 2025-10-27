@@ -12,10 +12,10 @@ use ocm_types::{
 use serde::Serialize;
 
 use crate::drivers::{
-        protocols::MultiProtocolProperties,
+        protocols::MultiProtocol,
         shares::{ReceivedShareRepo, ShareRepoError},
         users::{UserRepo, UserRepoError},
-    };
+    }   ;
 /// Receive a share from a remote sender.
 ///
 /// If the received share is acceptable the share is stored in the provided [ReceivedShareRepo].
@@ -25,8 +25,10 @@ use crate::drivers::{
 /// * `user_repo` the provided [UserRepo] is used to check if the recipient exists on this server.
 /// * `ocm_server_fqdn` the fqdn of the OCM Server is used to check if the fqdn of the recipient matches.
 /// * `new_share` the received share
-/// * `criteria` what to check when validating the `new_share`
-///   Server provided in `authenticated_sending_server`
+/// * `criteria` to check when validating the received `new_share`
+/// * `supported_protocols` for accessing shares. Shares which are not provided via any of the
+///   supported [Protocols](crate::drivers::protocols::Protocol) are rejected.
+/// * `sending_server_discovery` Details of the SendingServer of this share. 
 /// * `authenticated_sending_server` Sending Server authenticated based on the request http
 ///   signature. Authentication must be guaranteed by the caller!
 // FIXME differentiate SendingServer and AuthenticatedSendingServer via types
@@ -110,7 +112,7 @@ fn normalize_protocols(
     new_share: &NewShare,
     supported_protocols: &Vec<Box<dyn crate::drivers::protocols::Protocol + 'static>>,
     sending_server_discovery: &Discovery,
-) -> Result<MultiProtocolProperties, ReceiveShareError> {
+) -> Result<MultiProtocol, ReceiveShareError> {
     let normalized_protocol_properties = supported_protocols
         .iter()
         .filter_map(|protocol| {
@@ -119,7 +121,7 @@ fn normalize_protocols(
                 .resolve_client_properties(sending_server_discovery, new_share)
                 .ok()
         })
-        .fold(MultiProtocolProperties::default(), |acc, p| {
+        .fold(MultiProtocol::default(), |acc, p| {
             acc.merge(p)
         });
     if normalized_protocol_properties.is_empty() {
@@ -132,7 +134,7 @@ fn normalize_protocols(
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(into = "Error")]
-// Errors when receiving shares.
+/// Errors when receiving shares.
 pub enum ReceiveShareError {
     InvalidShareWith(String),
     UserNotFound { user: String },

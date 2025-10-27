@@ -11,14 +11,17 @@ use std::{
 use ocm_types::{common::OcmAddress, error::Error, share::{NewShare, SendingServer}};
 use serde::Serialize;
 
-use super::protocols::MultiProtocolProperties;
+use super::protocols::MultiProtocol;
 
-pub type ReceivedShare = (NewShare, MultiProtocolProperties);
+type ReceivedShare = (NewShare, MultiProtocol);
 
 /// Implement this trait to persist received shares.
 ///
 pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
-    /// Store a new share.
+    /// Store a new share with the necessary details to access it.
+    /// URIs in the [MultiProtocolProperties] are expected to be
+    /// [resolved](super::protocols::Protocol::resolve_client_properties) to be relative to the
+    /// SendingServer or absolute, to avoid Discovery lookups when accessing the share.
     fn insert(
         &self,
         sending_server: SendingServer,
@@ -29,7 +32,7 @@ pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
     /// Get a share by [SendingServer] and provider_id
     ///
     /// As the ProviderId is only unique per [SendingServer], it is not sufficient to identify a
-    /// share.
+    /// share by itself.
     fn get(
         &self,
         sending_server: SendingServer,
@@ -111,6 +114,7 @@ impl AsRef<str> for ProviderId {
     }
 }
 
+/// Store received shares in memory. This is intended for testing only.
 #[derive(Debug, Clone, Default)]
 pub struct InMemoryShareRepo {
     map: Arc<Mutex<HashMap<(SendingServer, ProviderId), ReceivedShare>>>,
