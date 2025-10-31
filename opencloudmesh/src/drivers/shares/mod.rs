@@ -19,7 +19,7 @@ type ReceivedShare = (NewShare, MultiProtocol);
 ///
 pub trait ReceivedShareRepo: Debug + Clone + Send + Sync {
     /// Store a new share with the necessary details to access it.
-    /// URIs in the [MultiProtocolProperties] are expected to be
+    /// URIs in the [MultiProtocol] are expected to be
     /// [resolved](super::protocols::Protocol::resolve_client_properties) to be relative to the
     /// SendingServer or absolute, to avoid Discovery lookups when accessing the share.
     fn insert(

@@ -32,7 +32,7 @@ pub trait Protocol: Send + Sync + 'static {
     /// protocol.
     fn endpoint(&self) -> &Uri;
 
-    /// Identifier of this protocol used in [Discovery](ocm_types::discovery::Discovery) and in
+    /// Identifier of this protocol used in [Discovery] and in
     /// [shares](ocm_types::share::NewShare).
     ///
     /// Examples: `webdav`, `datatx` or `webapp`
