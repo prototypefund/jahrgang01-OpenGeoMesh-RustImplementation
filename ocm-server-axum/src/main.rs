@@ -147,7 +147,7 @@ async fn main() {
     let htpasswd_layer = HtpasswdLayer::new(htpasswd_path);
     #[cfg(feature = "htpasswd-users")]
     let app = app.nest(
-        "/sharing/",
+        "/api/",
         user_api(
             sent_shares.clone(),
             received_shares.clone(),
@@ -165,7 +165,7 @@ async fn main() {
     let app = app.nest_service("/ogm/", OpenGeoMeshProxy::new(sent_shares));
     #[cfg(all(feature = "ogcapi", feature = "htpasswd-users"))]
     let app = app.nest_service(
-        "/sharing/ogc/",
+        "/api/ogc/",
         ocm_server_axum::api::ogcapi(received_shares).layer(htpasswd_layer),
     );
 

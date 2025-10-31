@@ -222,9 +222,9 @@ where
         StatusCode::CREATED,
         [(
             http::header::LOCATION,
-            // FIXME shouldn't be necessary to hardcode "/sharing"
+            // FIXME shouldn't be necessary to hardcode "/api"
             HeaderValue::try_from(format!(
-                "{}://{ocm_server_address}/sharing{OUTBOX_ROUTE}/{}",
+                "{}://{ocm_server_address}/api{OUTBOX_ROUTE}/{}",
                 state.scheme,
                 String::from(provider_id)
             ))
