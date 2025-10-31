@@ -1,6 +1,6 @@
 [package]
 name = "ocm-types"
-version = "0.1.3"
+version = "0.2.0"
 edition = "2024"
 description = "Types required to implement the OpenCloudMesh filesharing protocol"
 license = "LGPL-3.0-or-later"

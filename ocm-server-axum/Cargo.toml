@@ -19,7 +19,7 @@ reqwest = { version = "0.12.20", default-features = false, features = ["http2", 
 tokio = { version = "1", features = ["full"] }
 serde = "1"
 serde_json = "1"
-ocm-types = { version = "0.1", path = "../ocm-types" }
+ocm-types = { version = "0.2", path = "../ocm-types" }
 opencloudmesh = { version = "0.2.0", path = "../opencloudmesh" }
 ocm-drivers = { version = "0.1.0", path = "../ocm-drivers" }
 # tracing
