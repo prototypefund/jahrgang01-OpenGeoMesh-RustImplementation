@@ -14,6 +14,8 @@ pub use ocm::notifications;
 /// for more details.
 pub use ocm::shares;
 
+pub use ocm::setup_ocm_router;
+
 pub mod http_client;
 pub mod http_signatures;
 

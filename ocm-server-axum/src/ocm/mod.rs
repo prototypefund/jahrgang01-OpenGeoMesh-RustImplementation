@@ -1,3 +1,14 @@
+use std::{collections::HashMap, sync::Arc};
+
+use axum::Router;
+use ocm_drivers::protocols::Protocol;
+use ocm_types::common::ShareType;
+use opencloudmesh::{
+    common::HttpClient,
+    drivers::{resources::ResourceRepo, shares::{ReceivedShareRepo, SentShareRepo}, users::UserRepo},
+};
+
+
 /// Provide properties and capabilities offered by an OCM server.
 pub mod discovery;
 /// Optional Notifications can used to inform the other party about a change
@@ -9,3 +20,71 @@ pub mod notifications;
 /// See [Share Creation Notification](https://github.com/cs3org/OCM-API/blob/develop/IETF-RFC.md#share-creation-notification)
 /// for more details.
 pub mod shares;
+
+pub async fn setup_ocm_router<
+    C: HttpClient + Send + Sync + Clone + 'static,
+    S: ReceivedShareRepo + 'static,
+    SS: SentShareRepo + 'static,
+    U: UserRepo + 'static,
+    R: ResourceRepo + 'static,
+>(
+    client: C,
+    received_shares: S,
+    sent_shares: SS,
+    users: U,
+    resource_repo: R,
+    require_signature: bool,
+    scheme: &'static str,
+    supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
+    allow_http_fallback: bool,
+) -> Router {
+    Router::new()
+        .merge(
+            discovery::discovery(
+                scheme,
+                require_signature,
+                provided_resources_and_protocols(&resource_repo, &supported_protocols),
+            )
+            .await,
+        )
+        .merge(shares::receiving_server(
+            client,
+            received_shares.clone(),
+            users.clone(),
+            require_signature,
+            supported_protocols.clone(),
+            allow_http_fallback,
+        ))
+        .merge(notifications::notifications(
+            sent_shares.clone(),
+            received_shares.clone(),
+            require_signature,
+        ))
+}
+
+
+fn provided_resources_and_protocols(
+    resource_repo: &impl ResourceRepo,
+    supported_protocols: &Vec<Box<dyn Protocol>>,
+) -> Vec<ocm_types::discovery::Resource> {
+    resource_repo
+        .resource_types()
+        .iter()
+        .map(|resource_type| {
+            // FIXME filter for protocols supporting given resource
+            let protocols = supported_protocols.iter().map(|protocol| {
+                (
+                    protocol.identifier().to_owned(),
+                    protocol.endpoint().to_string(),
+                )
+            });
+
+            ocm_types::discovery::Resource {
+                name: resource_type.to_string(),
+                share_types: vec![ShareType::User],
+                protocols: HashMap::from_iter(protocols),
+            }
+        })
+        .collect()
+}
+

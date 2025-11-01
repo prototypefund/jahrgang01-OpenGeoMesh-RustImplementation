@@ -1,4 +1,4 @@
-use axum::{Router, error_handling::HandleErrorLayer};
+use axum::error_handling::HandleErrorLayer;
 use http::StatusCode;
 
 #[cfg(feature = "htpasswd-users")]
@@ -13,27 +13,22 @@ use ocm_drivers::{
     protocols::webdav::Webdav, protocols::webdav::WebdavProxy, resources::fs::Fs,
     resources::fs::FsResource,
 };
-use ocm_server_axum::http_client::ReqwestClient;
-use ocm_types::common::ShareType;
+use ocm_server_axum::{http_client::ReqwestClient, setup_ocm_router};
 use opencloudmesh::drivers::protocols::Protocol;
 #[cfg(feature = "webdav")]
 use std::env::home_dir;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
 use ocm_server_axum::{
-    api::user_api, auth::HtpasswdLayer, discovery::discovery, notifications::notifications,
-    shares::receiving_server,
+    api::user_api, auth::HtpasswdLayer,
 };
 #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
 use opencloudmesh::drivers::users::InMemoryUserRepo;
-use opencloudmesh::drivers::{
-    resources::ResourceRepo,
-    shares::{InMemorySentShareRepo, InMemoryShareRepo},
-};
+use opencloudmesh::drivers::shares::{InMemorySentShareRepo, InMemoryShareRepo};
 use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
@@ -120,28 +115,17 @@ async fn main() {
     // This needs to be false for nextcloud
     let require_signature = false;
 
-    let app = Router::new()
-        .merge(
-            discovery(
-                scheme,
-                require_signature,
-                provided_resources_and_protocols(&resource_repo, &supported_protocols),
-            )
-            .await,
-        )
-        .merge(receiving_server(
-            ReqwestClient::new("FIXME"),
-            received_shares.clone(),
-            users.clone(),
-            require_signature,
-            supported_protocols.clone(),
-            allow_http_fallback,
-        ))
-        .merge(notifications(
-            sent_shares.clone(),
-            received_shares.clone(),
-            require_signature,
-        ));
+    let app = setup_ocm_router(
+        ReqwestClient::new("FIXME"),
+        received_shares.clone(),
+        sent_shares.clone(),
+        users.clone(),
+        resource_repo.clone(),
+        require_signature,
+        scheme,
+        supported_protocols.clone(),
+        allow_http_fallback
+    ).await;
 
     #[cfg(feature = "htpasswd-users")]
     let htpasswd_layer = HtpasswdLayer::new(htpasswd_path);
@@ -176,31 +160,6 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
-}
-
-fn provided_resources_and_protocols(
-    resource_repo: &impl ResourceRepo,
-    supported_protocols: &Vec<Box<dyn Protocol>>,
-) -> Vec<ocm_types::discovery::Resource> {
-    resource_repo
-        .resource_types()
-        .iter()
-        .map(|resource_type| {
-            // FIXME filter for protocols supporting given resource
-            let protocols = supported_protocols.iter().map(|protocol| {
-                (
-                    protocol.identifier().to_owned(),
-                    protocol.endpoint().to_string(),
-                )
-            });
-
-            ocm_types::discovery::Resource {
-                name: resource_type.to_string(),
-                share_types: vec![ShareType::User],
-                protocols: HashMap::from_iter(protocols),
-            }
-        })
-        .collect()
 }
 
 async fn handle_box_error(err: tower::BoxError) -> (StatusCode, String) {
