@@ -11,7 +11,7 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json
 # Build application
 COPY . .
-RUN cargo build --release --bin ocm-server-axum
+RUN cargo build --release --bin ocm-server-axum --no-default-features --features tracing,ogcapi,htpasswd-users
 
 # We do not need the Rust toolchain to run the binary!
 FROM debian:trixie-slim AS runtime

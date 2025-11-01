@@ -1,4 +1,6 @@
-use axum::error_handling::HandleErrorLayer;
+use axum::
+    error_handling::HandleErrorLayer
+;
 use http::StatusCode;
 
 #[cfg(feature = "htpasswd-users")]
@@ -20,15 +22,14 @@ use std::env::home_dir;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
 use std::sync::Arc;
+use tower_http::cors::CorsLayer;
 
 #[cfg(feature = "unix-users")]
 use ocm_drivers::users::unix::UnixUserRepo;
-use ocm_server_axum::{
-    api::user_api, auth::HtpasswdLayer,
-};
+use ocm_server_axum::{api::user_api, auth::HtpasswdLayer};
+use opencloudmesh::drivers::shares::{InMemorySentShareRepo, InMemoryShareRepo};
 #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
 use opencloudmesh::drivers::users::InMemoryUserRepo;
-use opencloudmesh::drivers::shares::{InMemorySentShareRepo, InMemoryShareRepo};
 use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
@@ -107,6 +108,8 @@ async fn main() {
         .layer(handle_error_layer)
         .layer(allowed_hosts_layer);
 
+    let cors_layer = CorsLayer::very_permissive();
+
     // TODO this should be set in config and default to https
     let scheme = "http";
     // if http may be used in discovery. Should only be allowed for testing!
@@ -124,8 +127,9 @@ async fn main() {
         require_signature,
         scheme,
         supported_protocols.clone(),
-        allow_http_fallback
-    ).await;
+        allow_http_fallback,
+    )
+    .await;
 
     #[cfg(feature = "htpasswd-users")]
     let htpasswd_layer = HtpasswdLayer::new(htpasswd_path);
@@ -140,7 +144,8 @@ async fn main() {
             allow_http_fallback,
             scheme,
         )
-        .layer(htpasswd_layer.clone()),
+        .layer(htpasswd_layer.clone())
+        .layer(cors_layer.clone()),
     );
 
     #[cfg(feature = "webdav")]
@@ -150,7 +155,9 @@ async fn main() {
     #[cfg(all(feature = "ogcapi", feature = "htpasswd-users"))]
     let app = app.nest_service(
         "/api/ogc/",
-        ocm_server_axum::api::ogcapi(received_shares).layer(htpasswd_layer),
+        ocm_server_axum::api::ogcapi(received_shares)
+            .layer(htpasswd_layer)
+            .layer(cors_layer),
     );
 
     let app = app.layer(layer);
