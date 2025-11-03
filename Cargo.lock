@@ -1646,6 +1646,7 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
+ "hyper-rustls",
  "hyper-util",
  "ocm-types",
  "ogcapi-proxy",
@@ -1671,6 +1672,8 @@ dependencies = [
  "http-body",
  "http-body-util",
  "httpsig-hyper",
+ "hyper-rustls",
+ "hyper-util",
  "ocm-drivers",
  "ocm-types",
  "ogcapi-proxy",
@@ -1700,9 +1703,9 @@ dependencies = [
 
 [[package]]
 name = "ogcapi-proxy"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2da64b7191f4cf3e251b404debedcb8edd07a0f89cef7845503a3f10bce0fd07"
+checksum = "2809bed24f1d76a073d7960254acc3abf32e70c01c64ce3c3fbaa91f6fe9e9b8"
 dependencies = [
  "axum",
  "axum-extra",

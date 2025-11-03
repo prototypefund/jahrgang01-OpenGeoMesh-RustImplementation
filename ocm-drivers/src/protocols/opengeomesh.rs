@@ -1,5 +1,7 @@
 //! Share access to geo data.
 
+use hyper_rustls::HttpsConnectorBuilder;
+use hyper_util::client::legacy::Client;
 use ocm_types::{discovery::Discovery, share::NewShare};
 use opencloudmesh::drivers::{
     protocols::{MultiProtocol, ProtocolError, get_share_protocol},
@@ -220,8 +222,26 @@ impl<R: Resource> TryFrom<&(NewShare, R)> for OpenGeoMeshShareProxy {
 
     fn try_from(value: &(NewShare, R)) -> Result<Self, Self::Error> {
         let protocol_properties = get_ogm_properties(&value.0)?;
+        let connector = HttpsConnectorBuilder::new()
+            .with_webpki_roots()
+            .https_or_http()
+            .enable_http1()
+            .enable_http2()
+            .build();
+
+        let client = Client::builder(hyper_util::rt::TokioExecutor::new())
+            .pool_idle_timeout(std::time::Duration::from_secs(60))
+            .pool_max_idle_per_host(32)
+            .retry_canceled_requests(true)
+            .set_host(true)
+            .build(connector);
+
         Ok(Self {
-            proxy: CollectionProxy::new(protocol_properties.uri.clone(), value.1.uri().to_string()),
+            proxy: CollectionProxy::new_with_client(
+                protocol_properties.uri.clone(),
+                value.1.uri().to_string(),
+                client
+            ),
             protocol_properties,
         })
     }

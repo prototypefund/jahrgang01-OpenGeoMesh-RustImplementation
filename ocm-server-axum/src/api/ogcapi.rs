@@ -11,25 +11,23 @@ use axum::{
     routing::get,
 };
 use http::{
-    HeaderValue, StatusCode, header::{AUTHORIZATION, COOKIE, SET_COOKIE},
+    HeaderValue, StatusCode,
+    header::{AUTHORIZATION, COOKIE, SET_COOKIE},
 };
+use hyper_rustls::HttpsConnectorBuilder;
+use hyper_util::client::legacy::Client;
 use ocm_drivers::protocols::opengeomesh::OpenGeoMeshProperties;
-use ocm_types::
-    error::{Error, ValidationError}
-;
+use ocm_types::error::{Error, ValidationError};
 use ogcapi_proxy::CollectionProxy;
 use ogcapi_types::common::{
     Collection, Collections, Link,
     link_rel::{CONFORMANCE, DATA, ITEMS, SELF, SERVICE_DESC},
     media_type::{GEO_JSON, JSON, OPEN_API_JSON},
 };
-use opencloudmesh::
-    drivers::{shares::ReceivedShareRepo, users::User}
-;
+use opencloudmesh::drivers::{shares::ReceivedShareRepo, users::User};
 use serde_json::json;
 use tower::Service;
 use tower_allowed_hosts::Host;
-
 
 pub fn ogcapi<R: ReceivedShareRepo + 'static>(received_shares: R) -> Router {
     let collection_service = ReceivedOgcApiCollections {
@@ -273,8 +271,26 @@ impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
                 }
             };
 
-            let collection_proxy =
-                CollectionProxy::new(format!("/{collection_id}"), protocol_properties.uri.clone());
+            let connector = HttpsConnectorBuilder::new()
+                .with_webpki_roots()
+                // TODO respect https_fallback config?
+                .https_or_http()
+                .enable_http1()
+                .enable_http2()
+                .build();
+
+            let client = Client::builder(hyper_util::rt::TokioExecutor::new())
+                .pool_idle_timeout(std::time::Duration::from_secs(60))
+                .pool_max_idle_per_host(32)
+                .retry_canceled_requests(true)
+                .set_host(true)
+                .build(connector);
+
+            let collection_proxy = CollectionProxy::new_with_client(
+                format!("/{collection_id}"),
+                protocol_properties.uri.clone(),
+                client
+            );
 
             let secret = protocol_properties.shared_secret;
             req.headers_mut().insert(
