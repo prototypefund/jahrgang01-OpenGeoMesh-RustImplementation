@@ -1,5 +1,6 @@
 use axum::error_handling::HandleErrorLayer;
-use http::StatusCode;
+use envconfig::Envconfig;
+use http::{StatusCode, Uri};
 
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
@@ -33,6 +34,22 @@ use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+#[derive(Envconfig, Clone, Debug)]
+struct Config {
+    /// Scheme to use to access this OCM Server. This should only be set to http in testing setups
+    #[envconfig(from = "OCM_SCHEME", default = "https")]
+    scheme: String,
+    #[envconfig(from = "OCM_ALLOW_HTTP", default = "false")]
+    allow_http_fallback: bool,
+    /// Signatures are not yet compatible with Nextcloud
+    #[envconfig(from = "OCM_REQUIRE_SIGNATURES", default = "true")]
+    require_signature: bool,
+    #[envconfig(from = "OGM_OGCAPI_RESOURCE_URI")]
+    ogcapi_resource_uri: Option<Uri>
+}
+
+static CONFIG: std::sync::LazyLock<Config> = std::sync::LazyLock::new(|| Config::init_from_env().unwrap());
+
 #[tokio::main]
 async fn main() {
     #[cfg(feature = "tracing")]
@@ -51,19 +68,11 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    // TODO this should be set in config and default to https
-    let scheme = "http";
-    // if http may be used in discovery. Should only be allowed for testing!
-    let allow_http_fallback = true;
-    // TODO this should be taken from some config
-    // This needs to be false for nextcloud
-    let require_signature = true;
-
     let key_id = Some(format!(
-        "{scheme}://localhost:3000/.well-known/ocm#signature"
+        "{}://localhost:3000/.well-known/ocm#signature", CONFIG.scheme
     ));
 
-    let client = ReqwestClient::new(key_id, allow_http_fallback).await;
+    let client = ReqwestClient::new(key_id, CONFIG.allow_http_fallback).await;
 
     #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
     let users = InMemoryUserRepo::default();
@@ -88,7 +97,7 @@ async fn main() {
     #[cfg(feature = "ogcapi")]
     let resource_repo = OgcApi::new(
         ReqwestClient::new(None, true).await,
-        "https://demo.pygeoapi.io/stable/".parse().unwrap(),
+        CONFIG.ogcapi_resource_uri.as_ref().expect("OGM_OGCAPI_RESOURCE_URI env variable must be set when ogcapi feature is enabled").to_owned()
     );
 
     #[cfg(feature = "webdav")]
@@ -127,8 +136,8 @@ async fn main() {
         sent_shares.clone(),
         users.clone(),
         resource_repo.clone(),
-        require_signature,
-        scheme,
+        CONFIG.require_signature,
+        &CONFIG.scheme,
         supported_protocols.clone(),
     )
     .await;
@@ -143,7 +152,7 @@ async fn main() {
             received_shares.clone(),
             resource_repo.clone(),
             supported_protocols.clone(),
-            scheme,
+            &CONFIG.scheme,
             client.clone(),
         )
         .layer(htpasswd_layer.clone())

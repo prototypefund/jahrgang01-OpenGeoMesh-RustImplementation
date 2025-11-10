@@ -30,7 +30,7 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
 
     async fn get_resource(&self, resource_id: &str) -> Result<Self::Item, ResourceError> {
         // TODO this should be resolved from ogcapi root path
-        let collection_uri = format!("{}/collections", self.endpoint)
+        let collection_uri = format!("{}collections", self.endpoint)
             .parse()
             .map_err(|e: http::uri::InvalidUri| ResourceError::InvalidResourceId(e.to_string()))?;
         match self.http_client.get(&collection_uri).await {

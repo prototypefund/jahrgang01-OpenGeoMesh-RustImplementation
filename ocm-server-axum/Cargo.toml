@@ -42,3 +42,4 @@ ogcapi-types = { version = "0.3.0", features = ["features"], optional = true }
 ogcapi-proxy = { version = "0.1.1", optional = true }
 hyper-rustls = { version = "0.27.7", optional = true }
 hyper-util = { version = "0.1.17", optional = true }
+envconfig = "0.11.0"

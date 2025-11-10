@@ -39,6 +39,7 @@ impl HttpClient for ReqwestClient {
         // FIXME errors
         self.client
             .get(url.to_string())
+            .header("Accept", "application/json")
             .send()
             .await
             .map_err(|e| format!("{e:?}"))?

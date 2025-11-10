@@ -19,6 +19,17 @@ Supports all Hashes supported by
 [htpasswd-verify](https://crates.io/crates/htpasswd-verify) and can authenticate access
 to the user API via Basic Auth.
 
+## Configuration
+
+Configuration is set using ENV Variables
+
+```ENV
+    OCM_SCHEME = "https"        # Scheme for accessing this OCM Server
+    OCM_ALLOW_HTTP = "false"    # Allow the usage of HTTP. This should only be allowed in testing setups.
+    OCM_REQUIRE_SIGNATURES = "true" # Require incoming notifications to be signed. Not yet compatible with Nextcloud
+    OGM_OGCAPI_RESOURCE_URI     # Address of the OGC API server providing sharable collections. Required when building with feature `ogcapi`
+```
+
 ## Usage
 
 ```bash
