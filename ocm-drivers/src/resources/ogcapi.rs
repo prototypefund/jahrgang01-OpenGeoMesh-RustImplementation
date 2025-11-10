@@ -1,12 +1,13 @@
 //! Provide OGC API collections as sharable Resources.
 
 use http::Uri;
-use ogcapi_types::common::{Collection, Collections, Linked};
+use ogcapi_types::common::{Collection, Linked};
 use opencloudmesh::{
     common::HttpClient,
     drivers::resources::{Resource, ResourceError, ResourceRepo},
 };
 use serde::Serialize;
+use serde_json::Value;
 
 /// Sharable resources ("collections") on a [OGC API](https://developer.ogc.org/) Service.
 #[derive(Debug, Clone)]
@@ -35,12 +36,22 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
             .map_err(|e: http::uri::InvalidUri| ResourceError::InvalidResourceId(e.to_string()))?;
         match self.http_client.get(&collection_uri).await {
             Ok(response) => {
-                let collections: Collections = serde_json::from_str(&response)
-                    .map_err(|e| ResourceError::InvalidResource(e.to_string()))?;
+                let collections: Value = serde_json::from_str(&response).map_err(|e| {
+                    ResourceError::InvalidResource(format!(
+                        "Failed to parse response from {collection_uri}: {e}"
+                    ))
+                })?;
+
+                let collections = collections
+                    .get("collections")
+                    .expect("Response didn't contain collections")
+                    .as_array()
+                    .expect("collections must be an array!");
+
                 let mut collection: Collection = collections
-                    .collections
-                    .into_iter()
-                    .find(|c| c.id == resource_id)
+                    .iter()
+                    .find(|c| c.get("id").is_some_and(|id| id == resource_id))
+                    .and_then(|c| serde_json::from_value(c.to_owned()).ok())
                     .ok_or(ResourceError::NotFound)?;
                 let mut uri =
                     collection
