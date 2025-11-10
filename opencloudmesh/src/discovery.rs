@@ -77,14 +77,13 @@ impl From<serde_json::Error> for DiscoveryError {
 pub async fn discover(
     http_client: &impl HttpClient,
     target: &Uri,
-    allow_http_fallback: bool,
 ) -> Result<Discovery, DiscoveryError> {
     // At the start of the process, the Discovering Server has either an OCM Address, or just an
     // FQDN from for instance the `recipientProvider` field of an Invite Acceptance Request.
 
     // Step 2: The Discovering Server SHOULD attempt OCM API discovery a HTTP GET request to `https://<fqdn>/.well-known/ocm`.
     let discovery = fetch_discovery(Scheme::from_str("https").unwrap(), http_client, target).await;
-    if discovery.is_err() && allow_http_fallback {
+    if discovery.is_err() && http_client.allow_http() {
         fetch_discovery(Scheme::from_str("http").unwrap(), http_client, target).await
     } else {
         discovery

@@ -10,9 +10,9 @@ use serde_json::json;
 async fn main() {
     let args: Vec<String> = env::args().collect();
 
-    let client = ReqwestClient::new("FIXME");
+    let client = ReqwestClient::new(None, true).await;
     let target = if let Some(target) = args.get(1) {
-        discover(&client, &Uri::try_from(target).expect("Invalid target!"), true)
+        discover(&client, &Uri::try_from(target).expect("Invalid target!"))
             .await
             .expect("Discovery failed!")
     } else {

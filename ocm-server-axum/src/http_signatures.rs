@@ -3,7 +3,7 @@ use std::str::FromStr;
 use axum::body::Bytes;
 use axum::middleware::Next;
 use axum::response::IntoResponse;
-use ed25519_compact::SecretKey;
+use axum::Json;
 use http::HeaderValue;
 use http::Request;
 use http::Response;
@@ -121,10 +121,10 @@ const COVERED_COMPONENTS: &[&str] = &[
 ///
 /// Note: Signed requests prove the identity of the sender but do not
 /// encrypt nor affect its payload.
-pub async fn with_http_signature(
+pub async fn with_http_signature<S: SigningKey + Send + Sync>(
     req: Request<reqwest::Body>,
     key_id: &str,
-    key: &SecretKey,
+    key: &S,
 ) -> Request<reqwest::Body> {
     // build signature params that indicates objects to be signed
     let covered_components = COVERED_COMPONENTS
@@ -137,9 +137,7 @@ pub async fn with_http_signature(
     let mut signature_params = HttpSignatureParams::try_new(&covered_components).unwrap();
 
     // set signing/verifying key information, alg and keyid with ed25519
-    // TODO avoid clone
-    let signing_key = httpsig_hyper::prelude::SecretKey::Ed25519(key.clone());
-    signature_params.set_key_info(&signing_key);
+    signature_params.set_key_info(key);
     // overwrite keyid from key with id from param
     signature_params.set_keyid(key_id);
 
@@ -172,13 +170,14 @@ pub async fn with_http_signature(
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 
     // set signature with custom signature name
-    req.set_message_signature(&signature_params, &signing_key, None)
+    req.set_message_signature(&signature_params, key, None)
         .await
         .unwrap();
-    let public_key = signing_key.public_key();
-    req.verify_message_signature(&public_key, Some(key_id))
-        .await
-        .expect("Invalid signature generated!");
+    // TODO validate outgoing signatures?
+    // let public_key = key.clone().public_key();
+    // req.verify_message_signature(&public_key, Some(key_id))
+    //     .await
+    //     .expect("Invalid signature generated!");
 
     req
 }
@@ -263,9 +262,11 @@ async fn try_discover_public_key(
         tracing::warn!("Discovering HTTP Signing Key with HTTP Fallback enabled!");
     }
     let fqdn = Uri::from_str(key_id).unwrap_or_else(|e| panic!("Invalid keyId '{key_id}' {e}"));
-    let sender_discovery = discover(&ReqwestClient::new(key_id), &fqdn, allow_http_fallback)
+    // TODO pass in http client
+    let sender_discovery = discover(&ReqwestClient::new(None, allow_http_fallback).await, &fqdn)
         .await
-        .unwrap();
+        .map_err(|e| (e.status_code(), Json(ocm_types::error::Error::from(e))).into_response())?;
+
     let public_key = PublicKey::from_pem(&sender_discovery.public_key.unwrap().public_key_pem)
         .map_err(sig_error_to_response)?;
     Ok(public_key)

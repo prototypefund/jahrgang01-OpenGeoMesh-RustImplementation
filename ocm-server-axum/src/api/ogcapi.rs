@@ -11,7 +11,7 @@ use axum::{
     routing::get,
 };
 use http::{
-    HeaderValue, StatusCode,
+    HeaderValue, Method, StatusCode,
     header::{AUTHORIZATION, COOKIE, SET_COOKIE},
 };
 use hyper_rustls::HttpsConnectorBuilder;
@@ -24,14 +24,15 @@ use ogcapi_types::common::{
     link_rel::{CONFORMANCE, DATA, ITEMS, SELF, SERVICE_DESC},
     media_type::{GEO_JSON, JSON, OPEN_API_JSON},
 };
-use opencloudmesh::drivers::{shares::ReceivedShareRepo, users::User};
+use opencloudmesh::{common::HttpClient, discovery::discover, drivers::{shares::ReceivedShareRepo, users::User}, notifications::send_notification};
 use serde_json::json;
 use tower::Service;
 use tower_allowed_hosts::Host;
 
-pub fn ogcapi<R: ReceivedShareRepo + 'static>(received_shares: R) -> Router {
+pub fn ogcapi<R: ReceivedShareRepo + 'static>(received_shares: R, http_client: impl HttpClient + Clone + Send + Sync + 'static) -> Router {
     let collection_service = ReceivedOgcApiCollections {
         received_shares: received_shares.clone(),
+        http_client
     };
 
     Router::new()
@@ -174,11 +175,12 @@ where
 }
 
 #[derive(Clone)]
-struct ReceivedOgcApiCollections<R: ReceivedShareRepo + 'static> {
+struct ReceivedOgcApiCollections<R: ReceivedShareRepo + 'static, C: HttpClient + 'static + Clone + Send + Sync> {
     received_shares: R,
+    http_client: C
 }
 
-impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
+impl<R: ReceivedShareRepo, C: HttpClient + Clone + Send + Sync> Service<Request> for ReceivedOgcApiCollections<R, C> {
     type Response = Response;
 
     type Error = Infallible;
@@ -271,6 +273,32 @@ impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
                 }
             };
 
+            if req.uri().path().ends_with(collection_id) && req.method() == Method::DELETE {
+                // delete the received share if there is a delete request which is not
+                // targeted to a sub-path
+                let _ = this
+                    .received_shares
+                    .remove(sending_server_uri.into(), provider_id)
+                    .await;
+
+
+                if let Ok(sending_server) = discover(&this.http_client, &sending_server_uri.parse().unwrap()).await {
+                // FIXME sending the location fails
+                let _ = send_notification(&this.http_client, &sending_server, ocm_types::notification::NewNotification { 
+                    notification_type: "SHARE_DECLINED".to_string(), 
+                    resource_type: share.resource_type, 
+                    provider_id: provider_id.to_string(), 
+                    ..Default::default()
+                }).await;
+                    } else {
+                    #[cfg(feature = "tracing")]
+                    tracing::warn!("Failed to discover sending server to notify on deleted received share")
+                };
+
+                return Ok((StatusCode::NO_CONTENT,).into_response());
+            };
+
+            // TODO Try to reuse connector and client
             let connector = HttpsConnectorBuilder::new()
                 .with_webpki_roots()
                 // TODO respect https_fallback config?
@@ -289,7 +317,7 @@ impl<R: ReceivedShareRepo> Service<Request> for ReceivedOgcApiCollections<R> {
             let collection_proxy = CollectionProxy::new_with_client(
                 format!("/{collection_id}"),
                 protocol_properties.uri.clone(),
-                client
+                client,
             );
 
             let secret = protocol_properties.shared_secret;

@@ -27,7 +27,6 @@ pub struct AppState<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U
     users: U,
     require_signature: bool,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
-    allow_http_fallback: bool,
 }
 
 pub fn receiving_server<
@@ -40,7 +39,6 @@ pub fn receiving_server<
     users: U,
     require_signature: bool,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
-    allow_http_fallback: bool,
 ) -> Router {
     let state = AppState {
         client,
@@ -48,7 +46,6 @@ pub fn receiving_server<
         users,
         require_signature,
         supported_protocols,
-        allow_http_fallback,
     };
     let router = Router::new().route(SHARE_ENDPOINT, post(handler));
     if require_signature {
@@ -67,7 +64,7 @@ pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, 
 ) -> Result<(StatusCode, Json<ShareCreationResponse>), impl IntoResponse> {
     let uri = new_share.sending_server().as_ref().parse().unwrap();
 
-    let discovery = discover(&state.client, &uri, state.allow_http_fallback)
+    let discovery = discover(&state.client, &uri)
         .await
         .map_err(|_| {
             (

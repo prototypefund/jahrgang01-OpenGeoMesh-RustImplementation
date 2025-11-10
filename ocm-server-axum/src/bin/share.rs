@@ -43,11 +43,10 @@ async fn main() {
         ..Default::default()
     };
 
-    let client = ReqwestClient::new("FIXME");
+    let client = ReqwestClient::new(None, true).await;
     let receiving_server = discover(
         &client,
         &Uri::try_from(target.get_server_url()).unwrap(),
-        true,
     )
     .await
     .expect("Discovery failed!");

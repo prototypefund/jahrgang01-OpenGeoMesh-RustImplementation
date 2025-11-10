@@ -47,8 +47,8 @@ where
     received_shares: S,
     resource_repo: R,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
-    allow_http_fallback: bool,
     scheme: String,
+    client: ReqwestClient,
 }
 
 pub fn user_api<S, SS, RT, R>(
@@ -56,8 +56,8 @@ pub fn user_api<S, SS, RT, R>(
     received_shares: S,
     resource_repo: R,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
-    allow_http_fallback: bool,
     scheme: &str,
+    client: ReqwestClient
 ) -> Router
 where
     S: ReceivedShareRepo + 'static,
@@ -70,8 +70,8 @@ where
         received_shares,
         resource_repo,
         supported_protocols,
-        allow_http_fallback,
         scheme: scheme.to_string(),
+        client
     };
 
     Router::new()
@@ -186,21 +186,16 @@ where
         .reduce(|acc, protocol| acc.merge(protocol))
         .expect("No transfer protocol supported for this resource");
 
-
     let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
         .try_into()
         .expect("Invalid OCM Address");
 
-    let client = ReqwestClient::new(format!(
-        "https://{ocm_server_address}/.well-known/ocm#signature"
-    ));
-
-    let receiving_server = discover(&client, &receiving_server, state.allow_http_fallback)
+    let receiving_server = discover(&state.client, &receiving_server)
         .await
         .map_err(|e| (e.status_code(), Json(e.into())))?;
 
     let (new_share, share_response) = opencloudmesh::share::send_share(
-        &client,
+        &state.client,
         provider_id.clone().into(),
         sender,
         &receiving_server,
@@ -237,7 +232,6 @@ where
 
 async fn delete_sent_share<S, SS, RT, R>(
     State(state): State<AppState<S, SS, RT, R>>,
-    Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
     Path(provider_id): Path<String>,
 ) -> Result<impl IntoResponse, impl IntoResponse>
@@ -247,10 +241,6 @@ where
     RT: Resource,
     R: ResourceRepo<Item = RT>,
 {
-    let client = ReqwestClient::new(format!(
-        "https://{ocm_server_address}/.well-known/ocm#signature"
-    ));
-
     let (share, _) = state
         .sent_shares
         .get(&provider_id)
@@ -261,9 +251,8 @@ where
         let receiving_server_address =
             Uri::try_from(share.share_with.get_server_url()).expect("Invalid share_with!");
         if let Ok(discovery) = discover(
-            &client,
+            &state.client,
             &receiving_server_address,
-            state.allow_http_fallback,
         )
         .await
         {
@@ -275,7 +264,7 @@ where
                 notification: None,
             };
             // the notification is optional, therefore failures can be ignored
-            let _ = send_notification(&client, &discovery, notification).await;
+            let _ = send_notification(&state.client, &discovery, notification).await;
         }
         state
             .sent_shares

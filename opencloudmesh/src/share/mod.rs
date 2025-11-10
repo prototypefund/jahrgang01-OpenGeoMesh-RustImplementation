@@ -142,6 +142,10 @@ mod tests {
                 _ => Err("NOT_FOUND".to_string()),
             }
         }
+
+        fn allow_http(&self) -> bool {
+            false
+        }
     }
 
     #[tokio::test]

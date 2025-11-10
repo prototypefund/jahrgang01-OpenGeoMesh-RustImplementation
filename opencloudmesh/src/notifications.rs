@@ -257,6 +257,10 @@ mod tests {
                 _ => Err("NOT_FOUND".to_string()),
             }
         }
+
+        fn allow_http(&self) -> bool {
+            false
+        }
     }
 
     #[tokio::test]
@@ -276,7 +280,6 @@ mod tests {
             &discover(
                 &client,
                 &"test-provider.example.org".try_into().unwrap(),
-                false,
             )
             .await
             .unwrap(),
@@ -320,7 +323,6 @@ mod tests {
             &discover(
                 &client,
                 &"test-provider.example.org".try_into().unwrap(),
-                false,
             )
             .await
             .unwrap(),

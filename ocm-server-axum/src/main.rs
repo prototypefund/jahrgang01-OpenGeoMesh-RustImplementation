@@ -1,6 +1,4 @@
-use axum::
-    error_handling::HandleErrorLayer
-;
+use axum::error_handling::HandleErrorLayer;
 use http::StatusCode;
 
 #[cfg(feature = "htpasswd-users")]
@@ -53,6 +51,20 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
+    // TODO this should be set in config and default to https
+    let scheme = "http";
+    // if http may be used in discovery. Should only be allowed for testing!
+    let allow_http_fallback = true;
+    // TODO this should be taken from some config
+    // This needs to be false for nextcloud
+    let require_signature = true;
+
+    let key_id = Some(format!(
+        "{scheme}://localhost:3000/.well-known/ocm#signature"
+    ));
+
+    let client = ReqwestClient::new(key_id, allow_http_fallback).await;
+
     #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
     let users = InMemoryUserRepo::default();
     #[cfg(feature = "unix-users")]
@@ -75,8 +87,7 @@ async fn main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     #[cfg(feature = "ogcapi")]
     let resource_repo = OgcApi::new(
-        // FIXME this shouldn't sign requests
-        ReqwestClient::new("FIXME"),
+        ReqwestClient::new(None, true).await,
         "https://demo.pygeoapi.io/stable/".parse().unwrap(),
     );
 
@@ -110,16 +121,8 @@ async fn main() {
 
     let cors_layer = CorsLayer::very_permissive();
 
-    // TODO this should be set in config and default to https
-    let scheme = "http";
-    // if http may be used in discovery. Should only be allowed for testing!
-    let allow_http_fallback = true;
-    // TODO this should be taken from some config
-    // This needs to be false for nextcloud
-    let require_signature = false;
-
     let app = setup_ocm_router(
-        ReqwestClient::new("FIXME"),
+        client.clone(),
         received_shares.clone(),
         sent_shares.clone(),
         users.clone(),
@@ -127,7 +130,6 @@ async fn main() {
         require_signature,
         scheme,
         supported_protocols.clone(),
-        allow_http_fallback,
     )
     .await;
 
@@ -141,8 +143,8 @@ async fn main() {
             received_shares.clone(),
             resource_repo.clone(),
             supported_protocols.clone(),
-            allow_http_fallback,
             scheme,
+            client.clone(),
         )
         .layer(htpasswd_layer.clone())
         .layer(cors_layer.clone()),
@@ -155,7 +157,7 @@ async fn main() {
     #[cfg(all(feature = "ogcapi", feature = "htpasswd-users"))]
     let app = app.nest_service(
         "/api/ogc/",
-        ocm_server_axum::api::ogcapi(received_shares)
+        ocm_server_axum::api::ogcapi(received_shares, client.clone())
             .layer(htpasswd_layer)
             .layer(cors_layer),
     );

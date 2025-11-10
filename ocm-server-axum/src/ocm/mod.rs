@@ -36,7 +36,6 @@ pub async fn setup_ocm_router<
     require_signature: bool,
     scheme: &'static str,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
-    allow_http_fallback: bool,
 ) -> Router {
     Router::new()
         .merge(
@@ -53,7 +52,6 @@ pub async fn setup_ocm_router<
             users.clone(),
             require_signature,
             supported_protocols.clone(),
-            allow_http_fallback,
         ))
         .merge(notifications::notifications(
             sent_shares.clone(),

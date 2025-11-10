@@ -20,4 +20,6 @@ pub trait HttpClient {
         url: &Uri,
         body: Value,
     ) -> impl std::future::Future<Output = Result<String, String>> + std::marker::Send + std::marker::Sized;
+
+    fn allow_http(&self) -> bool;
 }
