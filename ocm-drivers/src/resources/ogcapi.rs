@@ -60,6 +60,14 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
                         .ok_or(ResourceError::InvalidResource(
                             "Missing Base Url".to_string(),
                         ))?;
+                if let Some((_, ref relative_uri)) = uri.path().split_once("collections/") {
+                    // Try to fix path to the base path of this Resource Repo. This avoids
+                    // issues with OGC API Services which are accessed by this service via a different
+                    // URI then returned in the link-relations.
+                    uri.set_path(&format!("{}collections/{relative_uri}", self.endpoint.path()));
+                    let _ = uri.set_host(self.endpoint.host());
+                    let _ = uri.set_port(self.endpoint.port().map(|p| p.as_u16()));
+                };
                 // drop query of base path
                 uri.set_query(None);
 
