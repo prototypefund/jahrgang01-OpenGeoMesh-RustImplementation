@@ -16,6 +16,7 @@ use ocm_drivers::{
 };
 use ocm_server_axum::{http_client::ReqwestClient, setup_ocm_router};
 use opencloudmesh::drivers::protocols::Protocol;
+use tokio::signal;
 #[cfg(feature = "webdav")]
 use std::env::home_dir;
 #[cfg(feature = "htpasswd-users")]
@@ -179,7 +180,36 @@ async fn main() {
     let app = app.layer(tower_http::trace::TraceLayer::new_for_http());
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await.unwrap();
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        signal::unix::signal(signal::unix::SignalKind::terminate())
+            .expect("failed to install signal handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+
+    #[cfg(feature = "tracing")]
+    tracing::info!("Stopping")
 }
 
 async fn handle_box_error(err: tower::BoxError) -> (StatusCode, String) {
