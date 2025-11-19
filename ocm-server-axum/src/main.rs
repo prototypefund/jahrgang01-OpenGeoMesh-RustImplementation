@@ -44,8 +44,10 @@ struct Config {
     /// Signatures are not yet compatible with Nextcloud
     #[envconfig(from = "OCM_REQUIRE_SIGNATURES", default = "true")]
     require_signature: bool,
+
+    #[cfg(feature = "ogcapi")]
     #[envconfig(from = "OGM_OGCAPI_RESOURCE_URI")]
-    ogcapi_resource_uri: Option<Uri>
+    ogcapi_resource_uri: Uri
 }
 
 static CONFIG: std::sync::LazyLock<Config> = std::sync::LazyLock::new(|| Config::init_from_env().unwrap());
@@ -97,7 +99,7 @@ async fn main() {
     #[cfg(feature = "ogcapi")]
     let resource_repo = OgcApi::new(
         ReqwestClient::new(None, true).await,
-        CONFIG.ogcapi_resource_uri.as_ref().expect("OGM_OGCAPI_RESOURCE_URI env variable must be set when ogcapi feature is enabled").to_owned()
+        CONFIG.ogcapi_resource_uri.clone()
     );
 
     #[cfg(feature = "webdav")]
