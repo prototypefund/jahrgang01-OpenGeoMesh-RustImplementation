@@ -24,15 +24,23 @@ use ogcapi_types::common::{
     link_rel::{CONFORMANCE, DATA, ITEMS, SELF, SERVICE_DESC},
     media_type::{GEO_JSON, JSON, OPEN_API_JSON},
 };
-use opencloudmesh::{common::HttpClient, discovery::discover, drivers::{shares::ReceivedShareRepo, users::User}, notifications::send_notification};
+use opencloudmesh::{
+    common::HttpClient,
+    discovery::discover,
+    drivers::{shares::ReceivedShareRepo, users::User},
+    notifications::send_notification,
+};
 use serde_json::json;
 use tower::Service;
 use tower_allowed_hosts::Host;
 
-pub fn ogcapi<R: ReceivedShareRepo + 'static>(received_shares: R, http_client: impl HttpClient + Clone + Send + Sync + 'static) -> Router {
+pub fn ogcapi<R: ReceivedShareRepo + 'static>(
+    received_shares: R,
+    http_client: impl HttpClient + Clone + Send + Sync + 'static,
+) -> Router {
     let collection_service = ReceivedOgcApiCollections {
         received_shares: received_shares.clone(),
-        http_client
+        http_client,
     };
 
     Router::new()
@@ -175,12 +183,17 @@ where
 }
 
 #[derive(Clone)]
-struct ReceivedOgcApiCollections<R: ReceivedShareRepo + 'static, C: HttpClient + 'static + Clone + Send + Sync> {
+struct ReceivedOgcApiCollections<
+    R: ReceivedShareRepo + 'static,
+    C: HttpClient + 'static + Clone + Send + Sync,
+> {
     received_shares: R,
-    http_client: C
+    http_client: C,
 }
 
-impl<R: ReceivedShareRepo, C: HttpClient + Clone + Send + Sync> Service<Request> for ReceivedOgcApiCollections<R, C> {
+impl<R: ReceivedShareRepo, C: HttpClient + Clone + Send + Sync> Service<Request>
+    for ReceivedOgcApiCollections<R, C>
+{
     type Response = Response;
 
     type Error = Infallible;
@@ -200,6 +213,12 @@ impl<R: ReceivedShareRepo, C: HttpClient + Clone + Send + Sync> Service<Request>
         parts.headers.remove(COOKIE);
         parts.headers.remove(SET_COOKIE);
         let mut req = Request::from_parts(parts, body);
+
+        #[cfg(feature = "tracing")]
+        tracing::trace!(
+            "Received request for ogcapi: {:?}",
+            &req
+        );
 
         Box::pin(async move {
             let Extension(user) = req
@@ -281,18 +300,25 @@ impl<R: ReceivedShareRepo, C: HttpClient + Clone + Send + Sync> Service<Request>
                     .remove(sending_server_uri.into(), provider_id)
                     .await;
 
-
-                if let Ok(sending_server) = discover(&this.http_client, &sending_server_uri.parse().unwrap()).await {
-                // FIXME sending the location fails
-                let _ = send_notification(&this.http_client, &sending_server, ocm_types::notification::NewNotification { 
-                    notification_type: "SHARE_DECLINED".to_string(), 
-                    resource_type: share.resource_type, 
-                    provider_id: provider_id.to_string(), 
-                    ..Default::default()
-                }).await;
-                    } else {
+                if let Ok(sending_server) =
+                    discover(&this.http_client, &sending_server_uri.parse().unwrap()).await
+                {
+                    let _ = send_notification(
+                        &this.http_client,
+                        &sending_server,
+                        ocm_types::notification::NewNotification {
+                            notification_type: "SHARE_DECLINED".to_string(),
+                            resource_type: share.resource_type,
+                            provider_id: provider_id.to_string(),
+                            ..Default::default()
+                        },
+                    )
+                    .await;
+                } else {
                     #[cfg(feature = "tracing")]
-                    tracing::warn!("Failed to discover sending server to notify on deleted received share")
+                    tracing::warn!(
+                        "Failed to discover sending server to notify on deleted received share"
+                    )
                 };
 
                 return Ok((StatusCode::NO_CONTENT,).into_response());
@@ -319,6 +345,14 @@ impl<R: ReceivedShareRepo, C: HttpClient + Clone + Send + Sync> Service<Request>
                 protocol_properties.uri.clone(),
                 client,
             );
+
+            #[cfg(feature = "tracing")]
+            tracing::trace!(
+                "Forwarding request to {}: {:?}",
+                collection_proxy.target(),
+                &req
+            );
+            // SECUIRITY: logging BEFORE! adding the secret
 
             let secret = protocol_properties.shared_secret;
             req.headers_mut().insert(

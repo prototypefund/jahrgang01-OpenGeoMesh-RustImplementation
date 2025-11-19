@@ -138,7 +138,7 @@ where
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct SendShareRequest {
+struct SendingGesture {
     /// recipient of the new share
     share_with: OcmAddress,
     /// URI of the resource that shall be shared
@@ -150,7 +150,7 @@ async fn send_share<S, SS, RT, R>(
     State(state): State<AppState<S, SS, RT, R>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
     Extension(user): Extension<User>,
-    Json(send_share_request): Json<SendShareRequest>,
+    Json(sending_gesture): Json<SendingGesture>,
 ) -> Result<Response, impl IntoResponse>
 where
     S: ReceivedShareRepo,
@@ -160,12 +160,12 @@ where
 {
     let resource = state
         .resource_repo
-        .get_resource(&send_share_request.resource)
+        .get_resource(&sending_gesture.resource)
         .await
         .map_err(|e| (e.status_code(), Json(e.into())))?;
 
     let receiving_server =
-        Uri::try_from(send_share_request.share_with.get_server_url()).expect("Invalid share_with!");
+        Uri::try_from(sending_gesture.share_with.get_server_url()).expect("Invalid share_with!");
 
     let provider_id: ProviderId = Uuid::new_v4().to_string().into();
 
@@ -199,7 +199,7 @@ where
         provider_id.clone().into(),
         sender,
         &receiving_server,
-        send_share_request.share_with,
+        sending_gesture.share_with,
         &resource,
         protocol,
     )
