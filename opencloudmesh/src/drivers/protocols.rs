@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use http::Uri;
 use ocm_types::{
@@ -6,6 +7,8 @@ use ocm_types::{
     error::{Error, ValidationError},
     share::{DataTxProperties, NewShare, WebAppProperties, WebDavProperties},
 };
+use serde::Deserialize;
+use serde::Serialize;
 use serde_json::Value;
 
 use super::shares::ProviderId;
@@ -26,6 +29,7 @@ pub trait Protocol: Send + Sync + 'static {
         &self,
         // TODO pass resource as ref as well?
         provider_id: &ProviderId,
+        permissions: &HashSet<Permission>
     ) -> Result<MultiProtocol, &'static str>;
 
     /// Protocol specific URL prefix to access resources shared by this OCM Server using this
@@ -50,6 +54,13 @@ pub trait Protocol: Send + Sync + 'static {
         new_share: &NewShare,
     ) -> Result<MultiProtocol, ProtocolError>;
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, Hash, PartialEq, Eq)]
+pub enum Permission {
+    Read,
+    Write
+}
+
 
 /// unifies legacy protocol formats. Should store resolved absolute protocol endpoints for received
 /// shares.

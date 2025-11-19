@@ -3,7 +3,7 @@ mod ogcapi;
 #[cfg(feature = "ogcapi")]
 pub use ogcapi::ogcapi;
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use axum::{
     Extension, Json, Router,
@@ -17,9 +17,7 @@ use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewSha
 use opencloudmesh::{
     discovery::discover,
     drivers::{
-        resources::{Resource, ResourceRepo},
-        shares::{ProviderId, ReceivedShareRepo, SentShareRepo, ShareRepoError},
-        users::User,
+        protocols::Permission, resources::{Resource, ResourceRepo}, shares::{ProviderId, ReceivedShareRepo, SentShareRepo, ShareRepoError}, users::User
     },
     notifications::send_notification,
     share::SendShareError,
@@ -143,6 +141,8 @@ struct SendingGesture {
     share_with: OcmAddress,
     /// URI of the resource that shall be shared
     resource: String,
+    /// permissions granted to the recipient
+    permissions: HashSet<Permission>
 }
 
 #[cfg_attr(feature = "tracing", instrument(skip(state)))]
@@ -178,7 +178,7 @@ where
                 .supported_resource_types()
                 .contains(&resource.resource_type())
             {
-                protocol.share_resource(&provider_id).ok()
+                protocol.share_resource(&provider_id, &sending_gesture.permissions).ok()
             } else {
                 None
             }

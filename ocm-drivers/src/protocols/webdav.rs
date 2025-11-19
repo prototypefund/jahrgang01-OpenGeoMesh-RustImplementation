@@ -1,6 +1,7 @@
 //! [Protocol] to share files and folders using [WebDAV](https://datatracker.ietf.org/doc/html/rfc4918).
 //! This is the default protocol used by OpenCloudMesh for Filesharing.
 use std::{
+    collections::HashSet,
     convert::Infallible,
     marker::PhantomData,
     pin::Pin,
@@ -14,7 +15,7 @@ use http::{Request, Response, StatusCode, Uri, header::AUTHORIZATION, uri::Inval
 use http_body_util::BodyExt;
 use ocm_types::share::{NewShare, WebDavPermissions, WebDavProperties};
 use opencloudmesh::drivers::{
-    protocols::{MultiProtocol, ProtocolError},
+    protocols::{MultiProtocol, Permission, ProtocolError},
     resources::Resource,
     shares::{ProviderId, SentShareRepo},
 };
@@ -49,6 +50,13 @@ impl<R> std::fmt::Debug for Webdav<R> {
 
 impl ProtocolExt for Webdav<FsResource> {}
 
+fn convert_permission(value: &Permission) -> WebDavPermissions {
+    match value {
+        Permission::Read => WebDavPermissions::Read,
+        Permission::Write => WebDavPermissions::Write,
+    }
+}
+
 impl Protocol for Webdav<FsResource> {
     fn new(endpoint: Uri) -> Self {
         Self {
@@ -67,6 +75,7 @@ impl Protocol for Webdav<FsResource> {
     fn share_resource(
         &self,
         provider_id: &ProviderId,
+        permissions: &HashSet<Permission>,
     ) -> Result<MultiProtocol, &'static str> {
         let shared_key = self.key_controller.generate_key();
         let webdav_properties = WebDavProperties {
@@ -76,7 +85,7 @@ impl Protocol for Webdav<FsResource> {
                 provider_id.as_ref(),
                 shared_key.to_string()
             )),
-            permissions: vec![WebDavPermissions::Read],
+            permissions: permissions.iter().map(convert_permission).collect(),
             requirements: vec![],
         };
         Ok(MultiProtocol {
@@ -239,6 +248,24 @@ impl TryFrom<&(NewShare, FsResource)> for WebdavShareProxy {
             FsResource::Dir(_) => LocalFs::new(resource.uri(), false, false, false),
         };
 
+        let permissions: &Vec<WebDavPermissions> = share
+            .protocol
+            .webdav
+            .as_ref()
+            .ok_or(ProtocolError::NotSupported)?
+            .permissions
+            .as_ref();
+
+        let method_set = if permissions.contains(&WebDavPermissions::Write)
+            && permissions.contains(&WebDavPermissions::Read)
+        {
+            DavMethodSet::WEBDAV_RW
+        } else if permissions.contains(&WebDavPermissions::Read) {
+            DavMethodSet::WEBDAV_RO
+        } else {
+            return Err(ProtocolError::InvalidProtocolProperties("".to_string()));
+        };
+
         // Setting the absolut Path here is necessary as links within webdav are otherwise broken
         let endpoint = format!("/dav/{}", &share.protocol.webdav.as_ref().unwrap().uri);
         let proxy = DavHandler::builder()
@@ -247,7 +274,7 @@ impl TryFrom<&(NewShare, FsResource)> for WebdavShareProxy {
             .locksystem(FakeLs::new())
             .autoindex(true)
             // Read-Only
-            .methods(DavMethodSet::WEBDAV_RO)
+            .methods(method_set)
             .build_handler();
 
         Ok(Self {

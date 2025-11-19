@@ -4,15 +4,15 @@ use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
 use ocm_types::{discovery::Discovery, share::NewShare};
 use opencloudmesh::drivers::{
-    protocols::{MultiProtocol, ProtocolError, get_share_protocol},
+    protocols::{MultiProtocol, Permission, ProtocolError, get_share_protocol},
     resources::Resource,
     shares::{SentShareRepo, ShareRepoError},
 };
 use prefixed_api_key::{PrefixedApiKeyController, rand::rngs::OsRng, sha2::Sha256};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     convert::Infallible,
     marker::PhantomData,
     pin::Pin,
@@ -20,7 +20,7 @@ use std::{
 };
 use tower::Service;
 
-use http::{Request, Response, StatusCode, Uri, uri::InvalidUri};
+use http::{Method, Request, Response, StatusCode, Uri, uri::InvalidUri};
 use ogcapi_proxy::CollectionProxy;
 
 use crate::{protocols::Protocol, protocols::ProtocolExt, resources::ogcapi::CollectionResource};
@@ -55,11 +55,13 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
     fn share_resource(
         &self,
         provider_id: &opencloudmesh::drivers::shares::ProviderId,
+        permissions: &HashSet<Permission>,
     ) -> Result<MultiProtocol, &'static str> {
         let shared_key = self.key_controller.generate_key();
         let properties = OpenGeoMeshProperties {
             uri: String::from(provider_id.to_owned()),
             shared_secret: shared_key.to_string(),
+            permissions: permissions.clone(),
         };
 
         Ok(MultiProtocol {
@@ -204,6 +206,31 @@ impl Service<Request<axum_core::body::Body>> for OpenGeoMeshShareProxy {
                 }
                 _ => (),
             };
+
+            match req.method() {
+                &Method::OPTIONS | &Method::GET | &Method::HEAD
+                    if self
+                        .protocol_properties
+                        .permissions
+                        .contains(&Permission::Read) => {}
+                &Method::OPTIONS
+                | &Method::PUT
+                | &Method::POST
+                | &Method::PATCH
+                | &Method::DELETE
+                    if self
+                        .protocol_properties
+                        .permissions
+                        .contains(&Permission::Write) => {}
+                _ => {
+                    return Box::pin(async {
+                        Ok(Response::builder()
+                            .status(StatusCode::FORBIDDEN)
+                            .body(axum_core::body::Body::empty())
+                            .unwrap())
+                    });
+                }
+            };
         };
         let mut proxy = self.proxy.clone();
         // FIXME implement read-only shares
@@ -240,7 +267,7 @@ impl<R: Resource> TryFrom<&(NewShare, R)> for OpenGeoMeshShareProxy {
             proxy: CollectionProxy::new_with_client(
                 protocol_properties.uri.clone(),
                 value.1.uri().to_string(),
-                client
+                client,
             ),
             protocol_properties,
         })
@@ -265,6 +292,8 @@ pub struct OpenGeoMeshProperties {
     /// as a bearer token.     
     /// #[serde(skip_serializing_if = "Option::is_none", default)]
     pub shared_secret: String,
+    /// The permissions granted to the sharee
+    pub permissions: HashSet<Permission>,
 }
 
 impl TryFrom<&Map<String, Value>> for OpenGeoMeshProperties {
@@ -283,9 +312,18 @@ impl TryFrom<&Map<String, Value>> for OpenGeoMeshProperties {
                 .get("sharedSecret")
                 .and_then(|shared_secret| shared_secret.as_str())
                 .ok_or(ProtocolError::InvalidProtocolProperties(
-                    "Missing 'shared_secret' in protocol properties!".to_string(),
+                    "Missing 'permissions' in protocol properties!".to_string(),
                 ))?
                 .to_owned(),
+            permissions: value
+                .get("permissions")
+                .and_then(|permissions| permissions.as_array())
+                .ok_or(ProtocolError::InvalidProtocolProperties(
+                    "Missing 'permissions' in protocol properties!".to_string(),
+                ))?
+                .iter()
+                .filter_map(|v| Permission::deserialize(v).ok())
+                .collect(),
         })
     }
 }
@@ -309,6 +347,15 @@ impl TryFrom<&HashMap<String, Value>> for OpenGeoMeshProperties {
                     "Missing 'shared_secret' in protocol properties!".to_string(),
                 ))?
                 .to_owned(),
+            permissions: value
+                .get("permissions")
+                .and_then(|permissions| permissions.as_array())
+                .ok_or(ProtocolError::InvalidProtocolProperties(
+                    "Missing 'shared_secret' in protocol properties!".to_string(),
+                ))?
+                .iter()
+                .filter_map(|v| Permission::deserialize(v).ok())
+                .collect(),
         })
     }
 }
