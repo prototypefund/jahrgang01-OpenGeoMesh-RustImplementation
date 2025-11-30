@@ -212,7 +212,6 @@ impl From<(NewShare, Vec<Link>)> for Share {
             resource_type,
             expiration,
             protocol,
-            code: _,
         } = value;
 
         let mut protocol_names: Vec<String> = protocol.additional_protocols.into_keys().collect();

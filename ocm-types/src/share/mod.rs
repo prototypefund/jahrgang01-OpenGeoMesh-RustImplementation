@@ -59,10 +59,6 @@ pub struct NewShare {
     /// Unix epoch. If omitted, it is assumed that the share does not expire.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub expiration: Option<i64>,
-    /// A nonce to be exchanged for a (potentially short-lived) bearer token
-    /// at the Sending Server's `/token` endpoint.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub code: Option<String>,
     pub protocol: Protocol,
 }
 

@@ -81,6 +81,12 @@ pub struct Discovery {
     /// /index.php/apps/sciencemesh/accept?token=zi5kooKu3ivohr9a&providerDomain=example.com.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub invite_accept_dialog: Option<String>,
+    /// URL of the token endpoint where the Sending Server can exchange a refreshToken
+    /// for a short-lived bearer token.
+    /// Implementations that offer the [Capability::ExchangeToken] MUST provide this URL 
+    /// as well.
+    // TODO enforce token_end_point to be available when ExchangeToken Capability is advertised?
+    pub token_end_point: Option<String>
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -106,7 +112,8 @@ pub struct PublicKey {
 #[serde(rename_all = "kebab-case")]
 pub enum Criterium {
     HttpRequestSignatures,
-    Code,
+    /// To indicate that API requests without token exchange will be rejected.
+    TokenExchange,
     Denylist,
     Allowlist,
     Invite,
@@ -118,10 +125,9 @@ pub enum Capability {
     /// to indicate that this OCM Server can apply a Sending Server's MFA requirements for
     /// a Share on their behalf.
     EnforceMfa,
-    /// to indicate that this OCM Server exposes a
-    /// [RFC6749]-compliant endpoint, which allows to exchange a secret
-    /// received in the protocol properties of a Share Creation Notification
-    /// for a short-lived bearer token.
+    /// to indicate that this OCM Server exposes a [RFC6749](https://datatracker.ietf.org/doc/rfc6749/)-compliant
+    /// endpoint, which allows to exchange a secret received in the [crate::share::WebDavProperties] of a
+    /// [crate::share::NewShare] for a short-lived bearer token.
     ExchangeToken,
     /// to indicate that this OCM Server supports
     /// [RFC9421] HTTP Message Signatures and advertises public keys in the
@@ -132,7 +138,7 @@ pub enum Capability {
     /// OCM Server. This might be useful for suggesting to a user that existing contacts
     /// might be upgraded to the more secure (and possibly required) invite flow.
     Invites,
-    /// to indicate that this OCM Server exposes a WAYF Page to facilitate the Invite flow.
+    /// to indicate that this OCM Server exposes a WAYF Page to facilitate the Invite flow. 
     InviteWayf,
     /// to indicate that this OCM Server handles
     /// notifications to exchange updates on shares and invites.

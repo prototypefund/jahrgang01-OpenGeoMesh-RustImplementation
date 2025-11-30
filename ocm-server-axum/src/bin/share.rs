@@ -71,6 +71,7 @@ fn dummy_resource_to_webdav(resource: &FsResource) -> ocm_types::share::WebDavPr
     ocm_types::share::WebDavProperties {
         uri: format!("https://fqdn/some-webdav/{}", resource.uri()),
         shared_secret: Some("password".to_string()),
+        refresh_token: None,
         permissions: vec![WebDavPermissions::Read],
         requirements: vec![],
     }

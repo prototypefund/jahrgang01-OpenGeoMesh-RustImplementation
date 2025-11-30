@@ -200,7 +200,6 @@ mod tests {
             share_type: ocm_types::common::ShareType::User,
             resource_type: "test-resource".to_string(),
             expiration: None,
-            code: None,
             protocol: protocol.clone().into(),
         };
 

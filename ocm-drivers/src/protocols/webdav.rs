@@ -89,6 +89,7 @@ impl Protocol for Webdav<FsResource> {
                 provider_id.as_ref(),
                 shared_key.to_string()
             )),
+            refresh_token: None,
             permissions: permissions.iter().map(convert_permission).collect(),
             requirements: vec![],
         };

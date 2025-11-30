@@ -54,12 +54,12 @@ curl -X POST http://localhost:3000/api/sent-shares -u test -d '{"share_with":"ma
 # List sent shares
 curl http://localhost:3000/api/sent-shares -u test
 #Enter host password for user 'test':
-#{"shares":[{"code":"asdf","name":"Cargo.toml","owner":"test@localhost:3000","ownerDisplayName":"test","protocol":{"name":"multi","webdav":{"permissions":["read"],"sharedSecret":"password","uri":"https://fqdn/some-webdav/workspace/prototype-fund/repos/OpenCloudMesh-rs/Cargo.toml"}},"providerId":"9485bbe7-724b-41e8-a4e2-c622e5a36376","resourceType":"file","sender":"test@localhost:3000","senderDisplayName":"test","shareType":"user","shareWith":"matthias@localhost:3000"}]}
+#{"shares":[{name":"Cargo.toml","owner":"test@localhost:3000","ownerDisplayName":"test","protocol":{"name":"multi","webdav":{"permissions":["read"],"sharedSecret":"password","uri":"https://fqdn/some-webdav/workspace/prototype-fund/repos/OpenCloudMesh-rs/Cargo.toml"}},"providerId":"9485bbe7-724b-41e8-a4e2-c622e5a36376","resourceType":"file","sender":"test@localhost:3000","senderDisplayName":"test","shareType":"user","shareWith":"matthias@localhost:3000"}]}
 
 # List received shares
 curl http://localhost:3000/api/received-shares -u matthias
 # Enter host password for user 'matthias':
-# {"shares":[{"code":"asdf","name":"Cargo.toml","owner":"test@localhost:3000","ownerDisplayName":"test","protocol":{"name":"multi","webdav":{"permissions":["read"],"sharedSecret":"password","uri":"https://fqdn/some-webdav/workspace/prototype-fund/repos/OpenCloudMesh-rs/Cargo.toml"}},"providerId":"9485bbe7-724b-41e8-a4e2-c622e5a36376","resourceType":"file","sender":"test@localhost:3000","senderDisplayName":"test","shareType":"user","shareWith":"matthias@localhost:3000"}]}
+# {"shares":[{"name":"Cargo.toml","owner":"test@localhost:3000","ownerDisplayName":"test","protocol":{"name":"multi","webdav":{"permissions":["read"],"sharedSecret":"password","uri":"https://fqdn/some-webdav/workspace/prototype-fund/repos/OpenCloudMesh-rs/Cargo.toml"}},"providerId":"9485bbe7-724b-41e8-a4e2-c622e5a36376","resourceType":"file","sender":"test@localhost:3000","senderDisplayName":"test","shareType":"user","shareWith":"matthias@localhost:3000"}]}
 
 # Delete sent share
 curl -X DELETE -u test http://localhost:3000/api/sent-shares/9485bbe7-724b-41e8-a4e2-c622e5a36376

@@ -16,12 +16,16 @@ pub struct WebDavProperties {
     pub uri: String,
     /// An optional secret to be used to access the resource, such
     /// as
-    /// a bearer token. If a `code` is provided, it SHOULD be used
+    /// a bearer token. If a `refreshToken` is provided, it SHOULD be used
     /// instead via the code flow interaction, and the `sharedSecret`
     /// SHOULD be omitted. To prevent leaking it in logs it MUST NOT
     /// appear in any URI.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub shared_secret: Option<String>,
+    /// A Token to be exchanged for a short-lived bearer token at the tokenEndPoint
+    /// of the Sending Server for access to the shared resource.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub refresh_token: Option<String>,
     /// The permissions granted to the sharee.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub permissions: Vec<WebDavPermissions>,
@@ -37,16 +41,17 @@ pub struct WebDavProperties {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WebDavRequirements {
-    /// `mfa-enforced` requires the user accessing the resource to be
+    /// `must-use-mfa` requires the user accessing the resource to be
     /// MFA-authenticated. This requirement MAY be used if the
     /// recipient provider exposes the `enforce-mfa` capability.
-    MfaEnforced,
-    /// `use-code` requires the recipient to exchange the given
-    /// `code` via a signed HTTPS request to `/token` at the Sending
+    MustUseMfa,
+    /// `must-exchange-token` requires the recipient to exchange the given
+    /// `refreshToken` via a signed HTTPS request to tokenEndPoint at the Sending
     /// Server, in order to get a short-lived token to be used for
     /// subsequent access. This requirement MAY be used if the
-    /// recipient provider exposes the `receive-code` capability.
-    UseCode,
+    /// recipient provider exposes the [`exchange-token`
+    /// capability](crate::discovery::Capability::ExchangeToken).
+    MustExchangeToken,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,4 +74,3 @@ impl TryFrom<WebDavProperties> for Map<String, Value> {
         serde_json::from_value(json).map_err(|e| e.to_string())
     }
 }
-

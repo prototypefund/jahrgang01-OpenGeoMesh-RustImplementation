@@ -304,12 +304,12 @@ mod tests {
             share_type: ocm_types::common::ShareType::User,
             resource_type: "file".to_string(),
             expiration: None,
-            code: Some("asdf".to_string()),
             protocol: ocm_types::share::Protocol {
                 name: "multi".to_string(),
                 webdav: Some(ocm_types::share::WebDavProperties {
                     uri: "example.org/".to_string(),
                     shared_secret: Some("password".to_string()),
+                    refresh_token: None,
                     permissions: vec![WebDavPermissions::Read],
                     requirements: vec![],
                 }),

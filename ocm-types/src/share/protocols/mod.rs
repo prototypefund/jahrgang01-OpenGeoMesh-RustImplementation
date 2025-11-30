@@ -70,6 +70,7 @@ use serde_json::{Map, Value};
 ///     webdav: Some(WebDavProperties{
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
+///         refresh_token: None,
 ///         permissions: vec![
 ///             WebDavPermissions::Read,
 ///             WebDavPermissions::Write,
@@ -109,12 +110,13 @@ use serde_json::{Map, Value};
 ///     webdav: Some(WebDavProperties{
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
+///         refresh_token: None,
 ///         permissions: vec![
 ///             WebDavPermissions::Read,
 ///             WebDavPermissions::Write
 ///         ],
 ///         requirements: vec![
-///             WebDavRequirements::MfaEnforced
+///             WebDavRequirements::MustUseMfa
 ///         ]
 ///     }),
 ///     webapp: Some(WebAppProperties{
@@ -139,7 +141,7 @@ use serde_json::{Map, Value};
 ///         "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///         "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
 ///         "permissions": ["read", "write"],
-///         "requirements": ["mfa-enforced"]
+///         "requirements": ["must-use-mfa"]
 ///     },
 ///     "webapp": {
 ///       "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
@@ -157,6 +159,68 @@ use serde_json::{Map, Value};
 ///     }
 /// }"#).unwrap();
 /// assert_eq!(json!(single_protocol_new), json);
+/// ```
+///
+/// # WebDAV with refreshToken
+/// ```
+/// # use ocm_types::share::Protocol;
+/// # use ocm_types::share::WebDavProperties;
+/// # use ocm_types::share::WebDavPermissions;
+/// # use ocm_types::share::WebDavRequirements;
+/// # use ocm_types::share::WebAppProperties;
+/// # use ocm_types::share::WebAppViewMode;
+/// # use ocm_types::share::DataTxProperties;
+/// # use std::collections::HashMap;
+/// # use serde_json::Value;
+/// # use serde_json::json;
+///
+/// let webdav_refresh_token = Protocol{
+///     name: "multi".to_string(),
+///     webdav: Some(WebDavProperties{
+///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
+///         shared_secret: None,
+///         refresh_token: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
+///         permissions: vec![
+///             WebDavPermissions::Read,
+///             WebDavPermissions::Write
+///         ],
+///         requirements: vec![
+///             WebDavRequirements::MustUseMfa,
+///             WebDavRequirements::MustExchangeToken
+///         ]
+///     }),
+///     webapp: Some(WebAppProperties{
+///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
+///         shared_secret: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
+///         view_mode: WebAppViewMode::Read
+///     }),
+///     datatx: Some(DataTxProperties{
+///         src_uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
+///         shared_secret: "hfiuhworzwnur98d3wjiwhr".to_string(),
+///         size: Some(100000)
+///     }),
+///     ..Default::default()
+/// };
+/// let json: Value = serde_json::from_str(r#"{
+///     "name": "multi",
+///     "webdav": {
+///         "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
+///         "refreshToken": "hfiuhworzwnur98d3wjiwhr",
+///         "permissions": ["read", "write"],
+///         "requirements": ["must-use-mfa", "must-exchange-token"]
+///     },
+///     "webapp": {
+///       "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
+///       "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
+///       "viewMode": "read"
+///     },
+///     "datatx": {
+///      "srcUri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
+///      "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
+///      "size": 100000
+///     }
+/// }"#).unwrap();
+/// assert_eq!(json!(webdav_refresh_token), json);
 /// ```
 // example:
 //   multipleProtocols:

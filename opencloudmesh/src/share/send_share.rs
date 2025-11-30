@@ -92,7 +92,6 @@ pub async fn send_share(
         share_type: ocm_types::common::ShareType::User,
         resource_type: resource.resource_type().to_owned(),
         expiration: None,
-        code: None,
         protocol,
     };
 
