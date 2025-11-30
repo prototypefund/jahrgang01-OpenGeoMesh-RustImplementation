@@ -48,8 +48,21 @@ impl TryFrom<String> for OcmAddress {
     type Error = &'static str;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
+        if value.is_empty() {
+            Err("OCM Address may not be empty")?
+        }
+
         let separator_index = value.rfind('@')
             .ok_or("Missing '@' separator in OCM Address")?;
+
+        if separator_index == 0 {
+            Err("UserId before the '@' character in OCM Address may not be empty")?
+        }
+        
+        if separator_index == value.len() - 1 {
+            Err("OCM Server FQDN after the '@' character in OCM Address may not be empty")?
+        }
+
         let host = value.split_at(separator_index+1).1;
 
         if host.contains('/') {
@@ -82,8 +95,12 @@ mod test {
 
     #[test]
     fn invalid_ocm_addresses() {
+        OcmAddress::try_from("").expect_err("OCM Address may not be empty");
         OcmAddress::try_from("user@https://example.org").expect_err("Scheme is not allowed in server address part");
         OcmAddress::try_from("user@example.org/subfolder").expect_err("Scheme is not allowed in server address part");
+        OcmAddress::try_from("@example.org").expect_err("Empty user Id must be rejected");
+        OcmAddress::try_from("user@").expect_err("Empty Server FQDN must be rejected");
+        OcmAddress::try_from("@").expect_err("Empty User Id and Empty Server FQDN must be rejected");
     }
 
     #[test]
@@ -99,5 +116,6 @@ mod test {
         
         let address = OcmAddress::try_from("asdf@user@[fe80::cc7f:2f7d:80f6:3876%en0]").expect("asdf@user@[fe80::cc7f:2f7d:80f6:3876%en0] should be accepted");
         assert_eq!(("asdf@user", "[fe80::cc7f:2f7d:80f6:3876%en0]"), (address.get_identifier(), address.get_server_url()));
+        
     }
 }
