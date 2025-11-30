@@ -1677,6 +1677,7 @@ dependencies = [
  "serde_json",
  "tower",
  "tower-http",
+ "tracing",
  "uzers",
 ]
 
@@ -1724,9 +1725,9 @@ dependencies = [
 
 [[package]]
 name = "ogcapi-proxy"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2809bed24f1d76a073d7960254acc3abf32e70c01c64ce3c3fbaa91f6fe9e9b8"
+checksum = "831ca080ede3bf3075775ef90cb697a98e9deea9bf9959f6f8d90997b92bb839"
 dependencies = [
  "axum",
  "axum-extra",

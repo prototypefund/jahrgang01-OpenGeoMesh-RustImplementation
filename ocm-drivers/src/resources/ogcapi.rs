@@ -51,7 +51,11 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
                 let mut collection: Collection = collections
                     .iter()
                     .find(|c| c.get("id").is_some_and(|id| id == resource_id))
-                    .and_then(|c| serde_json::from_value(c.to_owned()).ok())
+                    .inspect(|c| {
+                        #[cfg(feature = "tracing")]
+                        tracing::trace!("Collection json: {}", c)
+                    })
+                    .and_then(|c| dbg!(serde_json::from_value(c.to_owned())).ok())
                     .ok_or(ResourceError::NotFound)?;
                 let mut uri =
                     collection
@@ -64,7 +68,10 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
                     // Try to fix path to the base path of this Resource Repo. This avoids
                     // issues with OGC API Services which are accessed by this service via a different
                     // URI then returned in the link-relations.
-                    uri.set_path(&format!("{}collections/{relative_uri}", self.endpoint.path()));
+                    uri.set_path(&format!(
+                        "{}collections/{relative_uri}",
+                        self.endpoint.path()
+                    ));
                     let _ = uri.set_host(self.endpoint.host());
                     let _ = uri.set_port(self.endpoint.port().map(|p| p.as_u16()));
                 };
