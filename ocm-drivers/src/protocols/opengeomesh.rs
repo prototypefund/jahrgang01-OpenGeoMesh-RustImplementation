@@ -275,7 +275,7 @@ impl<R: Resource> TryFrom<&(NewShare, R)> for OpenGeoMeshShareProxy {
 }
 
 /// Details necessary to access a remote OpenGeoMesh share.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenGeoMeshProperties {
     /// An URI to access the remote resource. The URI SHOULD be

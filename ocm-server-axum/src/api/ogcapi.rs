@@ -30,7 +30,8 @@ use opencloudmesh::{
     drivers::{shares::ReceivedShareRepo, users::User},
     notifications::send_notification,
 };
-use serde_json::json;
+use serde::de::Deserialize;
+use serde_json::{Map, json};
 use tower::Service;
 use tower_allowed_hosts::Host;
 
@@ -133,7 +134,9 @@ where
     let collection_vec: Vec<Collection> = shares
         .into_iter()
         .filter_map(|(share, protocol)| {
-            if protocol.additional_protocols.contains_key("opengeomesh") {
+            if let Some(share_protocol) = protocol.additional_protocols.get("opengeomesh") {
+                let protocol_properties: OpenGeoMeshProperties =
+                    OpenGeoMeshProperties::deserialize(share_protocol).ok()?;
                 // FIXME nicer collection_ids
                 let collection_id =
                     format!("{}@{}", share.provider_id, share.sending_server().as_ref());
@@ -161,6 +164,10 @@ where
                             length: None,
                         },
                     ],
+                    additional_properties: Map::from_iter(vec![(
+                        "permissions".to_string(),
+                        json!(protocol_properties.permissions)
+                    )]),
                     ..Default::default()
                 })
             } else {
@@ -215,10 +222,7 @@ impl<R: ReceivedShareRepo, C: HttpClient + Clone + Send + Sync> Service<Request>
         let mut req = Request::from_parts(parts, body);
 
         #[cfg(feature = "tracing")]
-        tracing::trace!(
-            "Received request for ogcapi: {:?}",
-            &req
-        );
+        tracing::trace!("Received request for ogcapi: {:?}", &req);
 
         Box::pin(async move {
             let Extension(user) = req
