@@ -1725,13 +1725,14 @@ dependencies = [
 
 [[package]]
 name = "ogcapi-proxy"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "831ca080ede3bf3075775ef90cb697a98e9deea9bf9959f6f8d90997b92bb839"
+checksum = "8a629124f5096756b2ddf40ff32d87e0f4e05a5a0fdd55d29ccb8cbf70c5a98f"
 dependencies = [
  "axum",
  "axum-extra",
  "axum-reverse-proxy",
+ "http",
  "http-body-util",
  "hyper-rustls",
  "hyper-util",
