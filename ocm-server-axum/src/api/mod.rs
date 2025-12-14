@@ -13,16 +13,23 @@ use axum::{
 };
 use http::{HeaderValue, StatusCode, Uri};
 use ocm_drivers::protocols::Protocol;
-use ocm_types::{common::OcmAddress, notification::NewNotification, share::NewShare};
+use ocm_types::{
+    common::{OcmAddress, ShareType},
+    notification::NewNotification,
+    share::NewShare,
+};
 use opencloudmesh::{
     discovery::discover,
     drivers::{
-        protocols::Permission, resources::{Resource, ResourceRepo}, shares::{ProviderId, ReceivedShareRepo, SentShareRepo, ShareRepoError}, users::User
+        protocols::Permission,
+        resources::{Resource, ResourceRepo},
+        shares::{ProviderId, ReceivedShareRepo, SentShareRepo, ShareRepoError},
+        users::User,
     },
     notifications::send_notification,
     share::SendShareError,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tower_allowed_hosts::Host;
 #[cfg(feature = "tracing")]
@@ -55,7 +62,7 @@ pub fn user_api<S, SS, RT, R>(
     resource_repo: R,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
     scheme: &str,
-    client: ReqwestClient
+    client: ReqwestClient,
 ) -> Router
 where
     S: ReceivedShareRepo + 'static,
@@ -69,7 +76,7 @@ where
         resource_repo,
         supported_protocols,
         scheme: scheme.to_string(),
-        client
+        client,
     };
 
     Router::new()
@@ -101,11 +108,13 @@ where
                 .expect("Invalid OCM Address"),
         )
         .await
-    {
-        Ok(shares) => {
-            let shares: Vec<NewShare> = shares.into_iter().map(|x| x.0).collect();
-            (http::StatusCode::OK, Json(json!({"shares": shares})))
-        }
+        .map(|shares| {
+            shares
+                .into_iter()
+                .map(|(new_share, _)| Share::from(new_share))
+                .collect::<Vec<Share>>()
+        }) {
+        Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),
         Err(e) => (e.status_code(), Json(json!(e))),
     }
 }
@@ -129,9 +138,81 @@ where
                 .expect("Invalid OCM Address"),
         )
         .await
-    {
+        .map(|shares| {
+            shares
+                .into_iter()
+                .map(|(new_share, _)| Share::from(new_share))
+                .collect::<Vec<Share>>()
+        }) {
         Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),
         Err(e) => (e.status_code(), Json(json!(e))),
+    }
+}
+
+/// Reduced version of [NewShare] omitting secrets and protocol details.
+#[derive(Debug, Clone, Serialize)]
+struct Share {
+    pub share_with: OcmAddress,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub description: Option<String>,
+    pub provider_id: String,
+    pub owner: OcmAddress,
+    pub sender: OcmAddress,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub owner_display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub sender_display_name: Option<String>,
+    pub share_type: ShareType,
+    pub resource_type: String,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub expiration: Option<i64>,
+    pub protocol_names: Vec<String>,
+}
+
+impl From<NewShare> for Share {
+    fn from(value: NewShare) -> Self {
+        let NewShare {
+            share_with,
+            name,
+            description,
+            provider_id,
+            owner,
+            sender,
+            owner_display_name,
+            sender_display_name,
+            share_type,
+            resource_type,
+            expiration,
+            protocol,
+            code: _,
+        } = value;
+
+        let mut protocol_names: Vec<String> = protocol.additional_protocols.into_keys().collect();
+        if protocol.webdav.is_some() {
+            protocol_names.push("webdav".to_string());
+        }
+        if protocol.datatx.is_some() {
+            protocol_names.push("datatx".to_string());
+        }
+        if protocol.webapp.is_some() {
+            protocol_names.push("webapp".to_string());
+        }
+
+        Self {
+            share_with,
+            name,
+            description,
+            provider_id,
+            owner,
+            sender,
+            owner_display_name,
+            sender_display_name,
+            share_type,
+            resource_type,
+            expiration,
+            protocol_names,
+        }
     }
 }
 
@@ -142,7 +223,7 @@ struct SendingGesture {
     /// URI of the resource that shall be shared
     resource: String,
     /// permissions granted to the recipient
-    permissions: HashSet<Permission>
+    permissions: HashSet<Permission>,
 }
 
 #[cfg_attr(feature = "tracing", instrument(skip(state)))]
@@ -178,7 +259,9 @@ where
                 .supported_resource_types()
                 .contains(&resource.resource_type())
             {
-                protocol.share_resource(&provider_id, &sending_gesture.permissions).ok()
+                protocol
+                    .share_resource(&provider_id, &sending_gesture.permissions)
+                    .ok()
             } else {
                 None
             }
@@ -250,12 +333,7 @@ where
     if user.id == share.sender.get_identifier() {
         let receiving_server_address =
             Uri::try_from(share.share_with.get_server_url()).expect("Invalid share_with!");
-        if let Ok(discovery) = discover(
-            &state.client,
-            &receiving_server_address,
-        )
-        .await
-        {
+        if let Ok(discovery) = discover(&state.client, &receiving_server_address).await {
             let notification = NewNotification {
                 notification_type: "SHARE_UNSHARED".to_string(),
                 resource_type: share.resource_type,
