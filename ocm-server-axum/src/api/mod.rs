@@ -2,6 +2,7 @@
 mod ogcapi;
 #[cfg(feature = "ogcapi")]
 pub use ogcapi::ogcapi;
+use ogcapi_types::common::{Link, media_type::JSON};
 
 use std::{collections::HashSet, sync::Arc};
 
@@ -12,7 +13,10 @@ use axum::{
     routing::{delete, get},
 };
 use http::{HeaderValue, StatusCode, Uri};
-use ocm_drivers::protocols::Protocol;
+use ocm_drivers::{
+    protocols::Protocol,
+    resources::ogcapi::CollectionResource,
+};
 use ocm_types::{
     common::{OcmAddress, ShareType},
     notification::NewNotification,
@@ -111,7 +115,7 @@ where
         .map(|shares| {
             shares
                 .into_iter()
-                .map(|(new_share, _)| Share::from(new_share))
+                .map(|(new_share, _)| Share::from((new_share, vec![])))
                 .collect::<Vec<Share>>()
         }) {
         Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),
@@ -141,7 +145,23 @@ where
         .map(|shares| {
             shares
                 .into_iter()
-                .map(|(new_share, _)| Share::from(new_share))
+                .map(|(new_share, resource)| {
+                    let links = if resource.resource_type() == CollectionResource::RESOURCE_TYPE {
+                        vec![Link {
+                            // FIXME this is a potential integration risk
+                            href: resource.uri().to_string(),
+                            rel: "via".to_string(),
+                            r#type: Some(JSON.to_string()),
+                            hreflang: None, 
+                            title: Some("Access to the local shared resource".to_string()),
+                            length: None,
+                        }]
+                    } else {
+                        vec![]
+                    };
+
+                    Share::from((new_share, links))
+                })
                 .collect::<Vec<Share>>()
         }) {
         Ok(shares) => (http::StatusCode::OK, Json(json!({"shares": shares}))),
@@ -151,6 +171,7 @@ where
 
 /// Reduced version of [NewShare] omitting secrets and protocol details.
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Share {
     pub share_with: OcmAddress,
     pub name: String,
@@ -168,10 +189,12 @@ struct Share {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub expiration: Option<i64>,
     pub protocol_names: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub links: Vec<Link>,
 }
 
-impl From<NewShare> for Share {
-    fn from(value: NewShare) -> Self {
+impl From<(NewShare, Vec<Link>)> for Share {
+    fn from((value, links): (NewShare, Vec<Link>)) -> Self {
         let NewShare {
             share_with,
             name,
@@ -212,6 +235,7 @@ impl From<NewShare> for Share {
             resource_type,
             expiration,
             protocol_names,
+            links
         }
     }
 }
