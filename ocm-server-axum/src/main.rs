@@ -37,9 +37,9 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Envconfig, Clone, Debug)]
 struct Config {
-    /// Scheme to use to access this OCM Server. This should only be set to http in testing setups
-    #[envconfig(from = "OCM_SCHEME", default = "https")]
-    scheme: String,
+    /// URL to use to access this OCM Server. This should only be set to http in testing setups
+    #[envconfig(from = "OCM_SERVER_URL", default = "https://localhost:3000")]
+    ocm_server_url: String,
     #[envconfig(from = "OCM_ALLOW_HTTP", default = "false")]
     allow_http_fallback: bool,
     /// Signatures are not yet compatible with Nextcloud
@@ -72,7 +72,7 @@ async fn main() {
         .init();
 
     let key_id = Some(format!(
-        "{}://localhost:3000/.well-known/ocm#signature", CONFIG.scheme
+        "{}/.well-known/ocm#signature", CONFIG.ocm_server_url
     ));
 
     let client = ReqwestClient::new(key_id, CONFIG.allow_http_fallback).await;
@@ -117,11 +117,9 @@ async fn main() {
     ]);
 
     // TODO this should be taken from some config
+    let (scheme, fqdn) = CONFIG.ocm_server_url.split_once("://").expect("OCM_SERVER_URL must contain a scheme, e.g. https://...");
     let trusted_fqdns = vec![
-        "caddy".to_string(),
-        "localhost".to_string(),
-        "localhost:3000".to_string(),
-        "127.0.0.1:3000".to_string(),
+        fqdn.to_string()
     ];
 
     let handle_error_layer = HandleErrorLayer::new(handle_box_error);
@@ -140,7 +138,7 @@ async fn main() {
         users.clone(),
         resource_repo.clone(),
         CONFIG.require_signature,
-        &CONFIG.scheme,
+        scheme,
         supported_protocols.clone(),
     )
     .await;
@@ -155,7 +153,7 @@ async fn main() {
             received_shares.clone(),
             resource_repo.clone(),
             supported_protocols.clone(),
-            &CONFIG.scheme,
+            scheme,
             client.clone(),
         )
         .layer(htpasswd_layer.clone())
@@ -179,6 +177,7 @@ async fn main() {
     #[cfg(feature = "tracing")]
     let app = app.layer(tower_http::trace::TraceLayer::new_for_http());
 
+    // FIXME PORT should be taken from OCM_SERVER_URL ?
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
