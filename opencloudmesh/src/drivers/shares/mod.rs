@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 mod sent;
 pub use sent::SentShareRepo;
 pub use sent::InMemorySentShareRepo;

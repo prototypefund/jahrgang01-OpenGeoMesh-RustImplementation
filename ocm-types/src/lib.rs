@@ -1,5 +1,9 @@
 #![doc = include_str!("../README.md")]
 
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 /// This module contains types for the resources provided via the discovery
 /// endpoint.
 pub mod discovery;

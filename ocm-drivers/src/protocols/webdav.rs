@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 //! [Protocol] to share files and folders using [WebDAV](https://datatracker.ietf.org/doc/html/rfc4918).
 //! This is the default protocol used by OpenCloudMesh for Filesharing.
 use std::{

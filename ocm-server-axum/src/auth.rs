@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 use axum::body::Body;
 use axum::response::IntoResponse;
 use base64::Engine;

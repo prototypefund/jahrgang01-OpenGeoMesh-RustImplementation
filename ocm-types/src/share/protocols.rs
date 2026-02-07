@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 //! Protocol Properties for access protocols specified within OpenCloudMesh
 //! The Protocol Properties are used in [crate::shares::NewShare] to inform the Receiving Server
 //! about how to access a shared Resource.

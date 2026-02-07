@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
 use ocm_types::discovery::{Capability, Criterium, Discovery, PublicKey, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+
+SPDX-License-Identifier: LGPL-3.0-or-later
+-->
+
 # OpenCloudMesh
 
 This is a modular Rust implementation of the [OpenCloudMesh 1.2.1](https://github.com/cs3org/OCM-API/blob/v1.2.1/IETF-RFC.md) protocol.

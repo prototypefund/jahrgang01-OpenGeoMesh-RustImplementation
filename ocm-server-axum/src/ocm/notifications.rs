@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 use axum::{Extension, Json, Router, extract::State, middleware::from_fn, routing::post};
 use http::StatusCode;
 use ocm_types::{error::Error, notification::NewNotification, share::SendingServer};

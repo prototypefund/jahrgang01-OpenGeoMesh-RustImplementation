@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+
+SPDX-License-Identifier: LGPL-3.0-or-later
+-->
+
 # OCM Server Axum
 
 OCM Service implementation based on [axum](https://crates.io/crates/axum).

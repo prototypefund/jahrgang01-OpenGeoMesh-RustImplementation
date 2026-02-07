@@ -1,5 +1,9 @@
 #![doc = include_str!("../README.md")]
 
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 /// Send and receive shares.
 pub mod share;
 /// Provide and discover capabilities of OCM Servers.

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 use ocm_types::{common::OcmAddress, share::NewShare};
 use std::sync::Mutex;
 use std::{collections::HashMap, fmt::Debug, sync::Arc};
