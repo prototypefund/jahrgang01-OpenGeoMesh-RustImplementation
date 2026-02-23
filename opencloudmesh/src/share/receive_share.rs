@@ -108,6 +108,8 @@ pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
 
     Ok(ShareCreationResponse {
         recipient_display_name: Some(recipient.name),
+        recipient_public_keys: vec![] // TODO a protocol implementation should be able to modify
+        // this!
     })
 }
 

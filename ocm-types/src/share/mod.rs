@@ -102,4 +102,8 @@ pub struct ShareCreationResponse {
     /// display name of the recipient
     /// example: John Doe
     pub recipient_display_name: Option<String>,
+    /// The public key(s) of the recipient. This value MUST be provided
+    /// in case the Share Creation Notification includes the `ssh` protocol.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub recipient_public_keys: Vec<String>
 }

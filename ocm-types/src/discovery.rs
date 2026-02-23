@@ -195,12 +195,14 @@ pub struct Resource {
     ///     ("webdav".to_string(), "/remote/dav/ocm/".to_string()),
     ///     ("webapp".to_string(), "/apps/ocm/".to_string()),
     ///     ("talk".to_string(), "/apps/speed/api/".to_string()),
+    ///     ("ssh".to_string(), "example.org:2222".to_string())
     /// ].into_iter());
     ///
     /// let json: HashMap<String,String> = serde_json::from_str(r#"{
     ///     "webdav": "/remote/dav/ocm/",
     ///     "webapp": "/apps/ocm/",
-    ///     "talk": "/apps/speed/api/"
+    ///     "talk": "/apps/speed/api/",
+    ///     "ssh": "example.org:2222"
     /// }"#).unwrap();
     /// assert_eq!(resources, json);
     /// ```

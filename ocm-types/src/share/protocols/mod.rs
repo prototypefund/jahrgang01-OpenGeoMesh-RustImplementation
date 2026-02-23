@@ -9,9 +9,11 @@
 mod webdav;
 mod webapp;
 mod datatx;
+mod ssh;
 pub use webdav::*;
 pub use webapp::*;
 pub use datatx::*;
+pub use ssh::*;
 
 use std::collections::HashMap;
 
@@ -24,6 +26,7 @@ use serde_json::{Map, Value};
 /// - `webdav`, to access the data
 /// - `webapp`, to access remote web applications
 /// - `datatx`, to transfer the data to the remote endpoint
+/// - `ssh`, to access the data via SFTP/SCP
 ///
 /// Other custom protocols might be added in the future.
 ///
@@ -95,6 +98,8 @@ use serde_json::{Map, Value};
 /// use ocm_types::share::WebAppProperties;
 /// use ocm_types::share::WebAppViewMode;
 /// use ocm_types::share::DataTxProperties;
+/// use ocm_types::share::SshProperties;
+/// use ocm_types::share::AccessType;
 /// use std::collections::HashMap;
 /// use serde_json::Value;
 /// use serde_json::json;
@@ -122,6 +127,10 @@ use serde_json::{Map, Value};
 ///         shared_secret: "hfiuhworzwnur98d3wjiwhr".to_string(),
 ///         size: Some(100000)
 ///     }),
+///     ssh: Some(SshProperties{
+///         access_types: vec![AccessType::DataTx],
+///         uri: "extuser@cloud.example.org:/7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string()
+///     }),
 ///     ..Default::default()
 /// };
 /// let json: Value = serde_json::from_str(r#"{
@@ -141,6 +150,10 @@ use serde_json::{Map, Value};
 ///      "srcUri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///      "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
 ///      "size": 100000
+///     },
+///     "ssh": {
+///         "accessTypes": ["datatx"],
+///         "uri": "extuser@cloud.example.org:/7c084226-d9a1-11e6-bf26-cec0c932ce01"
 ///     }
 /// }"#).unwrap();
 /// assert_eq!(json!(single_protocol_new), json);
@@ -184,6 +197,8 @@ pub struct Protocol {
     pub webapp: Option<WebAppProperties>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub datatx: Option<DataTxProperties>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub ssh: Option<SshProperties>,
     /// Any optional additional protocols supported for this resource
     /// MAY
     /// be provided here, along with their custom payload. Appropriate
