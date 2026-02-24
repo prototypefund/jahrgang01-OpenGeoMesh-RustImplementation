@@ -6,14 +6,14 @@
 //! The Protocol Properties are used in [crate::shares::NewShare] to inform the Receiving Server
 //! about how to access a shared Resource.
 
-mod webdav;
-mod webapp;
 mod datatx;
 mod ssh;
-pub use webdav::*;
-pub use webapp::*;
+mod webapp;
+mod webdav;
 pub use datatx::*;
 pub use ssh::*;
+pub use webapp::*;
+pub use webdav::*;
 
 use std::collections::HashMap;
 
@@ -61,13 +61,16 @@ use serde_json::{Map, Value};
 /// use ocm_types::share::Protocol;
 /// use ocm_types::share::WebDavProperties;
 /// use ocm_types::share::WebDavPermissions;
+/// use ocm_types::share::AccessType;
 /// use std::collections::HashMap;
 /// use serde_json::Value;
 /// use serde_json::json;
+/// use serde::de::Deserialize;
 ///
 /// let single_protocol_new = Protocol{
 ///     name: "multi".to_string(),
 ///     webdav: Some(WebDavProperties{
+///         access_types: vec![AccessType::Remote],
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
 ///         refresh_token: None,
@@ -82,6 +85,7 @@ use serde_json::{Map, Value};
 /// let json: Value = serde_json::from_str(r#"{
 ///     "name": "multi",
 ///     "webdav": {
+///         "accessTypes": ["remote"],
 ///         "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///         "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
 ///         "permissions": ["read", "write"]
@@ -108,6 +112,7 @@ use serde_json::{Map, Value};
 /// let single_protocol_new = Protocol{
 ///     name: "multi".to_string(),
 ///     webdav: Some(WebDavProperties{
+///         access_types: vec![AccessType::Remote],
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
 ///         refresh_token: None,
@@ -138,6 +143,7 @@ use serde_json::{Map, Value};
 /// let json: Value = serde_json::from_str(r#"{
 ///     "name": "multi",
 ///     "webdav": {
+///         "accessTypes": ["remote"],
 ///         "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///         "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
 ///         "permissions": ["read", "write"],
@@ -164,6 +170,7 @@ use serde_json::{Map, Value};
 /// # WebDAV with refreshToken
 /// ```
 /// # use ocm_types::share::Protocol;
+/// # use ocm_types::share::AccessType;
 /// # use ocm_types::share::WebDavProperties;
 /// # use ocm_types::share::WebDavPermissions;
 /// # use ocm_types::share::WebDavRequirements;
@@ -177,6 +184,7 @@ use serde_json::{Map, Value};
 /// let webdav_refresh_token = Protocol{
 ///     name: "multi".to_string(),
 ///     webdav: Some(WebDavProperties{
+///         access_types: vec![AccessType::Remote],
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: None,
 ///         refresh_token: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
@@ -204,6 +212,7 @@ use serde_json::{Map, Value};
 /// let json: Value = serde_json::from_str(r#"{
 ///     "name": "multi",
 ///     "webdav": {
+///         "accessTypes": ["remote"],
 ///         "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///         "refreshToken": "hfiuhworzwnur98d3wjiwhr",
 ///         "permissions": ["read", "write"],
@@ -271,4 +280,20 @@ pub struct Protocol {
     #[serde(skip_serializing_if = "HashMap::is_empty", default)]
     #[serde(flatten)]
     pub additional_protocols: HashMap<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccessType {
+    /// signals the recipient that the resource is available
+    /// for remote access and interactive browsing.
+    Remote,
+    /// signals the recipient to transfer the resource
+    /// from the given URI. The recipient MAY delegate a third-party
+    /// service to execute the data transfer on their behalf.
+    DataTx,
+}
+
+fn default_access_types() -> Vec<AccessType> {
+    vec![AccessType::Remote]
 }

@@ -172,7 +172,7 @@ mod tests {
     use http::Uri;
     use ocm_types::{
         discovery::Discovery,
-        share::{NewShare, WebDavPermissions},
+        share::{AccessType, NewShare, WebDavPermissions},
     };
     use serde::Serialize;
 
@@ -307,6 +307,7 @@ mod tests {
             protocol: ocm_types::share::Protocol {
                 name: "multi".to_string(),
                 webdav: Some(ocm_types::share::WebDavProperties {
+                    access_types: vec![AccessType::Remote],
                     uri: "example.org/".to_string(),
                     shared_secret: Some("password".to_string()),
                     refresh_token: None,

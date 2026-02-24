@@ -1,9 +1,24 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
+
+use super::AccessType;
+use super::default_access_types;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebDavProperties {
+    /// The type of access being granted to the remote resource.
+    /// If omitted, it defaults to `['remote']`.
+    /// - `remote` signals the recipient that the resource is available
+    ///   for remote access and interactive browsing.
+    /// - `datatx` signals the recipient to transfer the resource
+    ///   from the given URI. The recipient MAY delegate a third-party
+    ///   service to execute the data transfer on their behalf.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        default = "default_access_types"
+    )]
+    pub access_types: Vec<AccessType>,
     /// An URI to access the remote resource. The URI SHOULD be
     /// relative,
     /// such as a key or a UUID, in which case the prefix exposed by the

@@ -9,7 +9,7 @@ use http::Uri;
 use ocm_drivers::resources::fs::{Fs, FsResource};
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::OcmAddress;
-use ocm_types::share::WebDavPermissions;
+use ocm_types::share::{AccessType, WebDavPermissions};
 use opencloudmesh::discovery::discover;
 use opencloudmesh::drivers::protocols::MultiProtocol;
 use opencloudmesh::drivers::resources::{Resource, ResourceRepo};
@@ -69,6 +69,7 @@ async fn main() {
 
 fn dummy_resource_to_webdav(resource: &FsResource) -> ocm_types::share::WebDavProperties {
     ocm_types::share::WebDavProperties {
+        access_types: vec![AccessType::Remote],
         uri: format!("https://fqdn/some-webdav/{}", resource.uri()),
         shared_secret: Some("password".to_string()),
         refresh_token: None,

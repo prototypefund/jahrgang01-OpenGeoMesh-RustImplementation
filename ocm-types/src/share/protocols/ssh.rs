@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use super::AccessType;
+use super::default_access_types;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SshProperties {
@@ -14,15 +17,4 @@ pub struct SshProperties {
     /// `username@host.fqdn:port/resource/path`, where authentication 
     /// expected to take place via public/private key.
     pub uri: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AccessType {
-    Remote,
-    DataTx,
-}
-
-fn default_access_types() -> Vec<AccessType> {
-    vec![AccessType::Remote]
 }

@@ -17,7 +17,7 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use dav_server::{DavHandler, DavMethodSet, fakels::FakeLs, localfs::LocalFs};
 use http::{Request, Response, StatusCode, Uri, header::AUTHORIZATION, uri::InvalidUri};
 use http_body_util::BodyExt;
-use ocm_types::share::{NewShare, WebDavPermissions, WebDavProperties};
+use ocm_types::share::{AccessType, NewShare, WebDavPermissions, WebDavProperties};
 use opencloudmesh::drivers::{
     protocols::{MultiProtocol, Permission, ProtocolError},
     resources::Resource,
@@ -83,6 +83,7 @@ impl Protocol for Webdav<FsResource> {
     ) -> Result<MultiProtocol, &'static str> {
         let shared_key = self.key_controller.generate_key();
         let webdav_properties = WebDavProperties {
+            access_types: vec![AccessType::Remote],
             uri: provider_id.to_owned().into(),
             shared_secret: Some(format!(
                 "{}:{}",
