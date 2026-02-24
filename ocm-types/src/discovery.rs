@@ -83,10 +83,10 @@ pub struct Discovery {
     pub invite_accept_dialog: Option<String>,
     /// URL of the token endpoint where the Sending Server can exchange a refreshToken
     /// for a short-lived bearer token.
-    /// Implementations that offer the [Capability::ExchangeToken] MUST provide this URL 
+    /// Implementations that offer the [Capability::ExchangeToken] MUST provide this URL
     /// as well.
     // TODO enforce token_end_point to be available when ExchangeToken Capability is advertised?
-    pub token_end_point: Option<String>
+    pub token_end_point: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -111,11 +111,18 @@ pub struct PublicKey {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Criterium {
+    /// to indicate that API requests
+    /// without http signatures will be rejected.
     HttpRequestSignatures,
     /// To indicate that API requests without token exchange will be rejected.
     TokenExchange,
+    /// some servers MAY be blocked based on their address
     Denylist,
+    /// unknown servers MAY be blocke
     Allowlist,
+    /// an invite MUST have been exchanged between the
+    /// sender and the receiver before a [crate::share::NewShare] can be
+    /// sent
     Invite,
 }
 
@@ -138,7 +145,7 @@ pub enum Capability {
     /// OCM Server. This might be useful for suggesting to a user that existing contacts
     /// might be upgraded to the more secure (and possibly required) invite flow.
     Invites,
-    /// to indicate that this OCM Server exposes a WAYF Page to facilitate the Invite flow. 
+    /// to indicate that this OCM Server exposes a WAYF Page to facilitate the Invite flow.
     InviteWayf,
     /// to indicate that this OCM Server handles
     /// notifications to exchange updates on shares and invites.
