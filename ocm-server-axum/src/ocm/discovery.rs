@@ -74,7 +74,7 @@ pub async fn handler(
         // resources as provided by nextcloud
         // TODO derive from available ResourceRepos and Protocols
         resource_types: state.resource_types,
-        capabilities: Some(vec![Capability::ProtocolObject]),
+        capabilities: Some(vec![Capability::ProtocolObject, Capability::Notifications]),
         criteria: if require_signature {
             Some(vec![Criterium::HttpRequestSignatures])
         } else {

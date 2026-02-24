@@ -19,12 +19,12 @@ pub struct Discovery {
     /// The OCM API version this endpoint supports
     pub api_version: String,
     /// The URI of the OCM API available at this endpoint
-    /// Example: https://my-cloud-storage.org/ocm
+    /// Example: https://cloud.example.org/ocm
     pub end_point: String,
     /// A friendly branding name of this endpoint
     /// Example: MyCloudStorage
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub provider: Option<String>, 
+    pub provider: Option<String>,
     /// A list of all supported resource types with their access protocols.
     /// Each resource type is identified by its `name`: the list MUST NOT
     /// contain more than one resource type object per given `name`.
@@ -73,11 +73,11 @@ pub struct Discovery {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub public_key: Option<PublicKey>,
     /// Optional URL path of a web page where a user can accept an invite, when
-    /// query parameters "token" and "providerDomain" are provided. 
+    /// query parameters "token" and "providerDomain" are provided.
     /// Implementations that offer the invites capability SHOULD provide this URL
-    /// as well in order to enhance the UX of the Invite Flow. If for example 
-    /// "/index.php/apps/sciencemesh/accept" is specified here then a 
-    /// Where-Are-You-From page could redirect the end-user to 
+    /// as well in order to enhance the UX of the Invite Flow. If for example
+    /// "/index.php/apps/sciencemesh/accept" is specified here then a
+    /// Where-Are-You-From page could redirect the end-user to
     /// /index.php/apps/sciencemesh/accept?token=zi5kooKu3ivohr9a&providerDomain=example.com.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub invite_accept_dialog: Option<String>,
@@ -115,26 +115,35 @@ pub enum Criterium {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Capability {
-    /// to indicate that this OCM sServer can apply a Sending Server's MFA requirements for 
+    /// to indicate that this OCM Server can apply a Sending Server's MFA requirements for
     /// a Share on their behalf.
     EnforceMfa,
-    /// to indicate that this OCM sServer can append a relative URI to the path listed for 
-    /// WebDAV in the appropriate resourceTypes entry
-    WebdavUri,
-    /// to indicate that this OCM Server can receive a Share Creation Notification whose 
-    /// protocol object contains one property per supported protocol instead of containing 
-    /// the standard name and options properties.
-    ProtocolObject,
-    /// to indicate the server would support acting as an Invite Sender or Invite Receiver 
-    /// OCM Server. This might be useful for suggesting to a user that existing contacts 
+    /// to indicate that this OCM Server exposes a
+    /// [RFC6749]-compliant endpoint, which allows to exchange a secret
+    /// received in the protocol properties of a Share Creation Notification
+    /// for a short-lived bearer token.
+    ExchangeToken,
+    /// to indicate that this OCM Server supports
+    /// [RFC9421] HTTP Message Signatures and advertises public keys in the
+    /// format specified by [RFC7517] at the `/.well-known/jwks.json`
+    /// endpoint for signature verification.
+    HttpSig,
+    /// to indicate the server would support acting as an Invite Sender or Invite Receiver
+    /// OCM Server. This might be useful for suggesting to a user that existing contacts
     /// might be upgraded to the more secure (and possibly required) invite flow.
     Invites,
-    /// to indicate that this OCM Server can receive a code as part of a Share Creation 
-    /// Notification, and exchange it for a bearer token at the Sending Server's /token 
-    /// API endpoint. 
-    ReceiveCode,
-    /// to indicate that this OCM Server exposes a WAYF Page to facilitate the Invite flow. 
+    /// to indicate that this OCM Server exposes a WAYF Page to facilitate the Invite flow.
     InviteWayf,
+    /// to indicate that this OCM Server handles
+    /// notifications to exchange updates on shares and invites.
+    Notifications,
+    /// to indicate that this OCM Server can receive a Share Creation Notification whose
+    /// protocol object contains one property per supported protocol instead of containing
+    /// the standard name and options properties.
+    ProtocolObject,
+    /// to indicate that this OCM Server can append a relative URI to the path listed for
+    /// WebDAV in the appropriate resourceTypes entry
+    WebdavUri,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
