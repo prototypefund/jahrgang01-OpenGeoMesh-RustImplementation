@@ -4,10 +4,10 @@
 
 use std::str::FromStr;
 
+use axum::Json;
 use axum::body::Bytes;
 use axum::middleware::Next;
 use axum::response::IntoResponse;
-use axum::Json;
 use http::HeaderValue;
 use http::Request;
 use http::Response;
@@ -224,24 +224,29 @@ async fn validated_ocm_http_signature<B>(
 where
     B: http_body::Body + Send + Sync,
 {
-    match req.get_key_ids() {
+    match req.get_alg_key_ids() {
         Ok(signatures) => {
             let mut last_error =
                 (StatusCode::UNAUTHORIZED, "No valid signature found").into_response();
             // check if there is at least one signature for which the public key can be resolved
             // using OCM discovery and where the signature is valid
             for signature in signatures {
-                let key_id = signature.1;
+                let (algorithm_name, key_id) = signature.1;
+                let algorithm_name = algorithm_name.unwrap();
+                let key_id = key_id.unwrap();
 
-                let public_key = match try_discover_public_key(&key_id, allow_http_fallback).await {
-                    Ok(pk) => pk,
-                    Err(e) => {
-                        last_error = e;
-                        continue;
-                    }
-                };
+                let public_key =
+                    match try_discover_public_key(&algorithm_name, &key_id, allow_http_fallback)
+                        .await
+                    {
+                        Ok(pk) => pk,
+                        Err(e) => {
+                            last_error = e;
+                            continue;
+                        }
+                    };
 
-                let res = receiver_ed25519(req, &public_key, &key_id)
+                let res = receiver(req, &public_key, &key_id)
                     .await
                     .map_err(hypersig_error_to_response);
 
@@ -258,6 +263,7 @@ where
 }
 
 async fn try_discover_public_key(
+    algorithm_name: &httpsig_hyper::prelude::AlgorithmName,
     key_id: &str,
     allow_http_fallback: bool,
 ) -> Result<PublicKey, Response<axum::body::Body>> {
@@ -271,13 +277,17 @@ async fn try_discover_public_key(
         .await
         .map_err(|e| (e.status_code(), Json(ocm_types::error::Error::from(e))).into_response())?;
 
-    let public_key = PublicKey::from_pem(&sender_discovery.public_key.unwrap().public_key_pem)
-        .map_err(sig_error_to_response)?;
+    // This just assumes the provided key matches the algorithm used for the signature
+    let public_key = PublicKey::from_pem(
+        algorithm_name,
+        &sender_discovery.public_key.unwrap().public_key_pem,
+    )
+    .map_err(sig_error_to_response)?;
     Ok(public_key)
 }
 
 /// Receiver function that verifies a request with a signature of ed25519
-async fn receiver_ed25519<B>(
+async fn receiver<B>(
     req: &Request<B>,
     public_key: &PublicKey,
     key_id: &str,
@@ -360,6 +370,9 @@ fn sig_error_to_response(e: httpsig_hyper::prelude::HttpSigError) -> Response<ax
         }
         HttpSigError::NotYetImplemented(e) => {
             (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
+        }
+        HttpSigError::InvalidAlgorithmName(e) => {
+            (StatusCode::NOT_ACCEPTABLE, e.to_string()).into_response()
         }
     }
 }

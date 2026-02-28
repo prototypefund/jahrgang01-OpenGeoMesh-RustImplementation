@@ -3,6 +3,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
+use jsonwebtoken::{
+    DecodingKey, EncodingKey,
+    jwk::{AlgorithmParameters, CommonParameters, Jwk, JwkSet, KeyAlgorithm},
+};
 use ocm_types::discovery::{Capability, Criterium, Discovery, PublicKey, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
@@ -53,6 +57,7 @@ pub async fn discovery(
             format!("{LEGACY_DISCOVERY_ENDPOINT}/").as_str(),
             get(handler),
         )
+        .route("/.well-known/jwks.json", get(jwks_handler))
         .with_state(AppState {
             scheme,
             require_signature,
@@ -92,4 +97,22 @@ pub async fn handler(
         ..Default::default()
     };
     Json(discovery)
+}
+
+pub async fn jwks_handler(
+    Extension(Host(fqdn)): Extension<Host>,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    // let secret_key = key_provider::get_or_create_secret_key()
+    //     .await
+    //     .map_err(|e| e.to_string())
+    //     .expect("Failed to get key for signatures");
+
+    // let public_key = secret_key.public_key();
+
+    // let key = DecodingKey::from_ed_pem(public_key.to_pem().as_bytes()).unwrap();
+
+    // let jwks = JwkSet { keys: vec![jwk] };
+
+    Json(())
 }
