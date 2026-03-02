@@ -6,10 +6,11 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use http::Uri;
+use ocm_types::share::SshProperties;
 use ocm_types::{
     discovery::Discovery,
     error::{Error, ValidationError},
-    share::{DataTxProperties, NewShare, WebAppProperties, WebDavProperties},
+    share::{NewShare, WebAppProperties, WebDavProperties},
 };
 use serde::Deserialize;
 use serde::Serialize;
@@ -72,7 +73,7 @@ pub enum Permission {
 pub struct MultiProtocol {
     pub webdav: Option<WebDavProperties>,
     pub webapp: Option<WebAppProperties>,
-    pub datatx: Option<DataTxProperties>,
+    pub ssh: Option<SshProperties>,
     pub additional_protocols: HashMap<String, Value>,
 }
 
@@ -83,14 +84,14 @@ impl MultiProtocol {
         let Self {
             webdav,
             webapp,
-            datatx,
+            ssh,
             additional_protocols,
         } = self;
         other.additional_protocols.extend(additional_protocols);
         Self {
             webdav: webdav.or(other.webdav),
             webapp: webapp.or(other.webapp),
-            datatx: datatx.or(other.datatx),
+            ssh: ssh.or(other.ssh),
             additional_protocols: other.additional_protocols,
         }
     }
@@ -98,7 +99,7 @@ impl MultiProtocol {
     pub fn is_empty(&self) -> bool {
         self.webdav.is_none()
             & self.webapp.is_none()
-            & self.datatx.is_none()
+            & self.ssh.is_none()
             & self.additional_protocols.is_empty()
     }
 }
@@ -108,14 +109,14 @@ impl From<MultiProtocol> for ocm_types::share::Protocol {
         let MultiProtocol {
             webdav,
             webapp,
-            datatx,
+            ssh,
             additional_protocols,
         } = value;
         ocm_types::share::Protocol {
             name: "multi".to_string(),
             webdav,
             webapp,
-            datatx,
+            ssh,
             additional_protocols,
             ..Default::default()
         }

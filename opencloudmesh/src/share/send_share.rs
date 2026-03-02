@@ -223,9 +223,10 @@ fn try_convert_to_legacy_share(
         .as_ref()
         .is_none_or(|c| !c.contains(&Capability::ProtocolObject))
     {
-        if protocol.webapp.is_some()
-            || protocol.datatx.is_some()
-            || !protocol.additional_protocols.is_empty()
+        if protocol.webdav.is_some()
+            && (protocol.webapp.is_some()
+                || protocol.ssh.is_some()
+                || !protocol.additional_protocols.is_empty())
         {
             Err(SendShareError::VersionCompatiblity(
                 "OCM v1.0 does not support multi protocol".to_string(),

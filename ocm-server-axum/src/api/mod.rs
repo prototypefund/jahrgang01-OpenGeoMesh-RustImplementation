@@ -218,8 +218,8 @@ impl From<(NewShare, Vec<Link>)> for Share {
         if protocol.webdav.is_some() {
             protocol_names.push("webdav".to_string());
         }
-        if protocol.datatx.is_some() {
-            protocol_names.push("datatx".to_string());
+        if protocol.ssh.is_some() {
+            protocol_names.push("ssh".to_string());
         }
         if protocol.webapp.is_some() {
             protocol_names.push("webapp".to_string());
