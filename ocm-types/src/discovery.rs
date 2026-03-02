@@ -70,6 +70,9 @@ pub struct Discovery {
     pub criteria: Option<Vec<Criterium>>,
     /// The signatory used to sign outgoing request to confirm its origin.
     /// The signatory is optional but it MUST contain `id` and `publicKeyPem`.
+    #[deprecated(
+        note = "Use public keys at `/.well-known/jwks.json` instead for RFC 9421 support"
+    )]
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub public_key: Option<PublicKey>,
     /// Optional URL path of a web page where a user can accept an invite, when

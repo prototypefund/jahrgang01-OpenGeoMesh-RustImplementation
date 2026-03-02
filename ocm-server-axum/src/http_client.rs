@@ -22,9 +22,14 @@ impl ReqwestClient {
         let client = Client::builder().https_only(!allow_http).build().unwrap();
 
         let secret_key = if key_id.is_some() {
-            Some(SecretKey::Ed25519(get_or_create_secret_key().await.expect(
-                "Failed to get or create a secret while http signatures are enabled!",
-            )))
+            let signing_key = get_or_create_secret_key()
+                .await
+                .expect("Failed to get or create a secret while http signatures are enabled!");
+            // signing_key.to_bytes()
+            Some(SecretKey::from_bytes(
+                &httpsig_hyper::prelude::AlgorithmName::Ed25519,
+                signing_key.as_bytes(),
+            ).unwrap())
         } else {
             None
         };

@@ -274,6 +274,8 @@ where
 
     let receiving_server =
         Uri::try_from(sending_gesture.share_with.get_server_url()).expect("Invalid share_with!");
+    
+    tracing::debug!("Sending share to: \n {:?}", receiving_server);
 
     let provider_id: ProviderId = Uuid::new_v4().to_string().into();
 
@@ -304,6 +306,8 @@ where
         .await
         .map_err(|e| (e.status_code(), Json(e.into())))?;
 
+    tracing::debug!("Discovered Receiving Server: \n {:?}", receiving_server);
+
     let (new_share, share_response) = opencloudmesh::share::send_share(
         &state.client,
         provider_id.clone().into(),
@@ -315,6 +319,8 @@ where
     )
     .await
     .map_err(|e| (e.status_code(), Json(e.into())))?;
+
+    tracing::debug!("Sucessfully sent new share: \n {:?}", share_response);
 
     state
         .sent_shares

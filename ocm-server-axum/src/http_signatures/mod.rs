@@ -2,9 +2,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-use std::str::FromStr;
 
-use axum::Json;
 use axum::body::Bytes;
 use axum::middleware::Next;
 use axum::response::IntoResponse;
@@ -23,91 +21,10 @@ use httpsig_hyper::MessageSignature;
 use httpsig_hyper::MessageSignatureReq;
 use httpsig_hyper::prelude::*;
 use ocm_types::share::SendingServer;
-use opencloudmesh::discovery::discover;
 
-use crate::http_client::ReqwestClient;
+pub(crate) mod key_provider;
+mod key_resolver;
 
-pub(crate) mod key_provider {
-    use ed25519_compact::SecretKey;
-    use tokio::fs::File;
-    use tokio::fs::OpenOptions;
-    use tokio::io::AsyncReadExt;
-    use tokio::io::AsyncWriteExt;
-
-    use std::io::ErrorKind;
-
-    use std::fmt::Display;
-
-    #[derive(Debug)]
-    pub enum SecretKeyError {
-        IO(std::io::Error),
-        InvalidKey(String),
-    }
-
-    impl From<std::io::Error> for SecretKeyError {
-        fn from(value: std::io::Error) -> Self {
-            Self::IO(value)
-        }
-    }
-
-    impl Display for SecretKeyError {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            match self {
-                SecretKeyError::IO(error) => write!(
-                    f,
-                    "Failed to get secret key from '{CONFIG_PATH}{SECRET_KEY_FILE}': {error}"
-                ),
-                SecretKeyError::InvalidKey(error) => write!(
-                    f,
-                    "Invalid secret key in '{CONFIG_PATH}{SECRET_KEY_FILE}': {error}"
-                ),
-            }
-        }
-    }
-
-    // TODO proper config file location
-    pub(crate) const CONFIG_PATH: &str = ".config/ocm-server-axum/";
-
-    pub(crate) const SECRET_KEY_FILE: &str = "secret_key";
-
-    pub async fn get_or_create_secret_key() -> Result<SecretKey, SecretKeyError> {
-        // TODO check restricted read permissions
-        let secret_key_path = CONFIG_PATH.to_string() + SECRET_KEY_FILE;
-
-        match File::open(&secret_key_path).await {
-            Ok(file) => Ok(read_secret_key_from_file(file).await?),
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                Ok(generate_secret_key_and_write_to_file(&secret_key_path).await?)
-            }
-            Err(e) => Err(e)?,
-        }
-    }
-
-    pub(crate) async fn generate_secret_key_and_write_to_file(
-        path: &str,
-    ) -> Result<SecretKey, std::io::Error> {
-        // TODO config folder should be created with 700 mask
-        tokio::fs::create_dir_all(CONFIG_PATH).await?;
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            // make sure only the owner may read/write the private key!
-            .mode(0o600)
-            .open(path)
-            .await?;
-        let key_pair = ed25519_compact::KeyPair::generate();
-        file.write_all(key_pair.sk.to_pem().as_bytes()).await?;
-        Ok(key_pair.sk)
-    }
-
-    pub(crate) async fn read_secret_key_from_file(
-        mut file: File,
-    ) -> Result<SecretKey, SecretKeyError> {
-        let mut buffer = String::new();
-        file.read_to_string(&mut buffer).await?;
-        SecretKey::from_pem(&buffer).map_err(|e| SecretKeyError::InvalidKey(e.to_string()))
-    }
-}
 
 const COVERED_COMPONENTS: &[&str] = &[
     "@request-target",
@@ -236,7 +153,7 @@ where
                 let key_id = key_id.unwrap();
 
                 let public_key =
-                    match try_discover_public_key(&algorithm_name, &key_id, allow_http_fallback)
+                    match key_resolver::try_discover_public_key(&algorithm_name, &key_id, allow_http_fallback)
                         .await
                     {
                         Ok(pk) => pk,
@@ -260,30 +177,6 @@ where
         }
         Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
     }
-}
-
-async fn try_discover_public_key(
-    algorithm_name: &httpsig_hyper::prelude::AlgorithmName,
-    key_id: &str,
-    allow_http_fallback: bool,
-) -> Result<PublicKey, Response<axum::body::Body>> {
-    #[cfg(feature = "tracing")]
-    if allow_http_fallback {
-        tracing::warn!("Discovering HTTP Signing Key with HTTP Fallback enabled!");
-    }
-    let fqdn = Uri::from_str(key_id).unwrap_or_else(|e| panic!("Invalid keyId '{key_id}' {e}"));
-    // TODO pass in http client
-    let sender_discovery = discover(&ReqwestClient::new(None, allow_http_fallback).await, &fqdn)
-        .await
-        .map_err(|e| (e.status_code(), Json(ocm_types::error::Error::from(e))).into_response())?;
-
-    // This just assumes the provided key matches the algorithm used for the signature
-    let public_key = PublicKey::from_pem(
-        algorithm_name,
-        &sender_discovery.public_key.unwrap().public_key_pem,
-    )
-    .map_err(sig_error_to_response)?;
-    Ok(public_key)
 }
 
 /// Receiver function that verifies a request with a signature of ed25519

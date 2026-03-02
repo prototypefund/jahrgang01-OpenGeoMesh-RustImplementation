@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
-use jsonwebtoken::{
-    DecodingKey, EncodingKey,
-    jwk::{AlgorithmParameters, CommonParameters, Jwk, JwkSet, KeyAlgorithm},
-};
+use base64::Engine;
+use ed25519_dalek::pkcs8::EncodePublicKey;
+use ed25519_dalek::pkcs8::spki::der::pem::LineEnding;
+use jsonwebtoken::jwk::{AlgorithmParameters, CommonParameters, Jwk, JwkSet, KeyAlgorithm};
 use ocm_types::discovery::{Capability, Criterium, Discovery, PublicKey, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
@@ -19,7 +19,8 @@ use crate::http_signatures::key_provider;
 pub struct AppState {
     scheme: &'static str,
     require_signature: bool,
-    public_key: Option<String>,
+    public_key_pem: Option<String>,
+    public_key_jwk_x: Option<String>,
     resource_types: Vec<Resource>,
 }
 
@@ -38,17 +39,22 @@ pub async fn discovery(
     require_signature: bool,
     resource_types: Vec<Resource>,
 ) -> Router {
-    let public_key = if require_signature {
-        Some(
-            key_provider::get_or_create_secret_key()
-                .await
-                .map_err(|e| e.to_string())
-                .expect("Failed to get key for signatures")
-                .public_key()
-                .to_pem(),
+    let (public_key_pem, public_key_jwk_x) = if require_signature {
+        let public_key = key_provider::get_or_create_secret_key()
+            .await
+            .map_err(|e| e.to_string())
+            .expect("Failed to get key for signatures")
+            .verifying_key();
+        (
+            Some(
+                public_key
+                    .to_public_key_pem(LineEnding::LF)
+                    .expect("Failed to PEM encode public key"),
+            ),
+            Some(base64::prelude::BASE64_URL_SAFE_NO_PAD.encode(public_key.as_bytes())),
         )
     } else {
-        None
+        (None, None)
     };
     Router::new()
         .route(DISCOVERY_ENDPOINT, get(handler))
@@ -61,7 +67,8 @@ pub async fn discovery(
         .with_state(AppState {
             scheme,
             require_signature,
-            public_key,
+            public_key_pem,
+            public_key_jwk_x,
             resource_types,
         })
 }
@@ -71,7 +78,6 @@ pub async fn handler(
     State(state): State<AppState>,
 ) -> impl IntoResponse {
     let (scheme, require_signature) = (state.scheme, state.require_signature);
-    // TODO this should be generated from config
     let discovery = Discovery {
         enabled: true,
         api_version: "1.2.1-wip".to_string(),
@@ -85,11 +91,12 @@ pub async fn handler(
         } else {
             None
         },
-        public_key: if state.public_key.is_some() {
+        #[allow(deprecated)] // Allow usage of deprecated field for backwards compatibility
+        public_key: if state.public_key_pem.is_some() {
             Some(PublicKey {
                 // FIXME must be identical to current discovery endpoint
                 key_id: format!("{scheme}://{fqdn}/.well-known/ocm#signature"),
-                public_key_pem: state.public_key.unwrap().clone(),
+                public_key_pem: state.public_key_pem.unwrap().clone(),
             })
         } else {
             None
@@ -103,16 +110,33 @@ pub async fn jwks_handler(
     Extension(Host(fqdn)): Extension<Host>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    // let secret_key = key_provider::get_or_create_secret_key()
-    //     .await
-    //     .map_err(|e| e.to_string())
-    //     .expect("Failed to get key for signatures");
+    let scheme = state.scheme;
+    let keys = state
+        .public_key_jwk_x
+        .map(|key_x| {
+            vec![Jwk {
+                common: CommonParameters {
+                    public_key_use: Some(jsonwebtoken::jwk::PublicKeyUse::Signature),
+                    key_operations: None,
+                    key_algorithm: Some(KeyAlgorithm::EdDSA),
+                    key_id: Some(format!("{scheme}://{fqdn}/.well-known/ocm#signature")),
+                    x509_url: None,
+                    x509_chain: None,
+                    x509_sha1_fingerprint: None,
+                    x509_sha256_fingerprint: None,
+                },
+                algorithm: AlgorithmParameters::OctetKeyPair(
+                    jsonwebtoken::jwk::OctetKeyPairParameters {
+                        key_type: jsonwebtoken::jwk::OctetKeyPairType::OctetKeyPair,
+                        curve: jsonwebtoken::jwk::EllipticCurve::Ed25519,
+                        x: key_x,
+                    },
+                ),
+            }]
+        })
+        .unwrap_or(vec![]);
 
-    // let public_key = secret_key.public_key();
+    let jwks = JwkSet { keys };
 
-    // let key = DecodingKey::from_ed_pem(public_key.to_pem().as_bytes()).unwrap();
-
-    // let jwks = JwkSet { keys: vec![jwk] };
-
-    Json(())
+    Json(jwks)
 }
