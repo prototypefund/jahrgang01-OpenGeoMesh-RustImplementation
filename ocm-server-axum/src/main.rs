@@ -4,7 +4,7 @@
 
 use axum::error_handling::HandleErrorLayer;
 use envconfig::Envconfig;
-use http::{StatusCode, Uri};
+use http::StatusCode;
 
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;

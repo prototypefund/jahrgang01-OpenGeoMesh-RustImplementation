@@ -10,6 +10,7 @@ use jsonwebtoken::jwk::EllipticCurve;
 
 use jsonwebtoken::jwk::AlgorithmParameters;
 use opencloudmesh::common::HttpClient;
+use rsa::BoxedUint;
 
 use super::sig_error_to_response;
 
@@ -80,6 +81,7 @@ pub(crate) async fn try_discover_public_key(
         .await
         .map_err(|e| (e.status_code(), Json(ocm_types::error::Error::from(e))).into_response())?;
 
+    dbg!(algorithm_name);
     // This just assumes the provided key matches the algorithm used for the signature
     let public_key = PublicKey::from_pem(
         algorithm_name,
@@ -99,10 +101,27 @@ pub(crate) fn try_public_key_from_jwk(jwk: &jsonwebtoken::jwk::Jwk) -> Option<Pu
                 BASE64_URL_SAFE_NO_PAD
                     .decode_vec(&key_parameters.x, &mut buffer)
                     .unwrap();
-                PublicKey::from_bytes(&AlgorithmName::Ed25519, &buffer).ok()
+                let key = PublicKey::from_bytes(&AlgorithmName::Ed25519, &buffer).unwrap();
+                Some(key)
             } else {
                 None
             }
+        }
+        AlgorithmParameters::RSA(ref key_parameters) => {
+            let mut n_buffer = vec![];
+            BASE64_URL_SAFE_NO_PAD
+                .decode_vec(&key_parameters.n, &mut n_buffer)
+                .unwrap();
+            let mut e_buffer = vec![];
+            BASE64_URL_SAFE_NO_PAD
+                .decode_vec(&key_parameters.e, &mut e_buffer)
+                .unwrap();
+            let public_rsa_key = rsa::RsaPublicKey::new(
+                BoxedUint::from_be_slice_vartime(&n_buffer),
+                BoxedUint::from_be_slice_vartime(&e_buffer),
+            )
+            .unwrap();
+            Some(PublicKey::RsaV1_5Sha256(public_rsa_key.into()))
         }
         _ => None,
     }

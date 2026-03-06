@@ -7,7 +7,7 @@ use httpsig_hyper::prelude::SecretKey;
 use opencloudmesh::common::HttpClient;
 use reqwest::Client;
 
-use crate::http_signatures::{key_provider::get_or_create_secret_key, with_http_signature};
+use crate::http_signatures::{key_provider::{get_or_create_secret_key, AlgorithmName}, with_http_signature};
 
 #[derive(Debug, Clone)]
 pub struct ReqwestClient {
@@ -22,14 +22,16 @@ impl ReqwestClient {
         let client = Client::builder().https_only(!allow_http).build().unwrap();
 
         let secret_key = if key_id.is_some() {
-            let signing_key = get_or_create_secret_key()
+            #[cfg(not(feature = "nextcloud-hacks"))]
+            let algorithm = AlgorithmName::Ed25519;
+            #[cfg(feature = "nextcloud-hacks")]
+            let algorithm = AlgorithmName::Rsa;
+            let signing_key = get_or_create_secret_key(&algorithm)
                 .await
                 .expect("Failed to get or create a secret while http signatures are enabled!");
-            // signing_key.to_bytes()
-            Some(SecretKey::from_bytes(
-                &httpsig_hyper::prelude::AlgorithmName::Ed25519,
-                signing_key.as_bytes(),
-            ).unwrap())
+
+
+            Some(signing_key)
         } else {
             None
         };
@@ -65,7 +67,6 @@ impl HttpClient for ReqwestClient {
             .body(reqwest::Body::from(body.to_string()))
             .map_err(|e| e.to_string())?;
 
-        #[cfg(not(feature = "nextcloud-hacks"))]
         let request = if let Some(ref key_id) = self.key_id {
             with_http_signature(
                 request,
