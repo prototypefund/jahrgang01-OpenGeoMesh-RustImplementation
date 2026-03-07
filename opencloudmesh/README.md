@@ -6,7 +6,7 @@ SPDX-License-Identifier: LGPL-3.0-or-later
 
 # OpenCloudMesh
 
-This is a modular Rust implementation of the [OpenCloudMesh 1.2.1](https://github.com/cs3org/OCM-API/blob/v1.2.1/IETF-RFC.md) protocol.
+This is a modular Rust implementation of the [OpenCloudMesh 1.3.0](https://github.com/cs3org/OCM-API/blob/v1.3.0/IETF-RFC.md) protocol.
 
 > Open Cloud Mesh is a server federation protocol that is used to notify a Receiving Party that they have been granted access to some Resource. It has similarities with authorization flows such as OAuth, as well as with social internet protocols such as ActivityPub and email.
 >
