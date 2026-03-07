@@ -4,7 +4,7 @@
 
 [package]
 name = "opencloudmesh"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Implementation of the OpenCloudMesh protocol"
 license = "LGPL-3.0-or-later"
