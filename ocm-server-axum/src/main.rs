@@ -75,9 +75,12 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
+    #[cfg(not(feature = "nextcloud-hacks"))]
     let key_id = Some(format!(
         "{}/.well-known/ocm#signature", CONFIG.ocm_server_url
     ));
+    #[cfg(feature = "nextcloud-hacks")]
+    let key_id = None;
 
     let client = ReqwestClient::new(key_id, CONFIG.allow_http_fallback).await;
 
