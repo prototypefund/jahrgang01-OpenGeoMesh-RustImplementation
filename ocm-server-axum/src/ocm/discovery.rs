@@ -77,14 +77,18 @@ pub async fn handler(
     State(state): State<AppState>,
 ) -> impl IntoResponse {
     let (scheme, require_signature) = (state.scheme, state.require_signature);
+    let capabilities = if require_signature {
+        Some(vec![Capability::ProtocolObject, Capability::Notifications, Capability::HttpSig])
+    } else {
+        Some(vec![Capability::ProtocolObject, Capability::Notifications])
+    };
+
     let discovery = Discovery {
         enabled: true,
-        api_version: "1.2.1-wip".to_string(),
+        api_version: "1.3.0".to_string(),
         end_point: format!("{scheme}://{fqdn}"),
-        // resources as provided by nextcloud
-        // TODO derive from available ResourceRepos and Protocols
         resource_types: state.resource_types,
-        capabilities: Some(vec![Capability::ProtocolObject, Capability::Notifications]),
+        capabilities,
         criteria: if require_signature {
             Some(vec![Criterium::HttpRequestSignatures])
         } else {
@@ -93,7 +97,6 @@ pub async fn handler(
         #[allow(deprecated)] // Allow usage of deprecated field for backwards compatibility
         public_key: if state.public_key_pem.is_some() {
             Some(PublicKey {
-                // FIXME must be identical to current discovery endpoint
                 key_id: format!("{scheme}://{fqdn}/.well-known/ocm#signature"),
                 public_key_pem: state.public_key_pem.unwrap().clone(),
             })
