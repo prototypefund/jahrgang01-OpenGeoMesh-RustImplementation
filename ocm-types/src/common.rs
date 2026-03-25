@@ -92,6 +92,12 @@ impl From<OcmAddress> for String {
     }
 }
 
+impl AsRef<str> for OcmAddress {
+    fn as_ref(&self) -> &str {
+        &self.address
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::OcmAddress;

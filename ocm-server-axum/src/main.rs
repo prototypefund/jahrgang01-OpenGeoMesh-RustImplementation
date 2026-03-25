@@ -6,6 +6,7 @@ use axum::error_handling::HandleErrorLayer;
 use envconfig::Envconfig;
 use http::{StatusCode, Uri};
 
+use ocm_drivers::shares::monitor::ReceivedShareRepoMonitor;
 #[cfg(feature = "htpasswd-users")]
 use ocm_drivers::users::htpasswd::HtpasswdUserRepo;
 #[cfg(feature = "ogcapi")]
@@ -114,7 +115,7 @@ async fn main() {
     let sent_shares = InMemorySentShareRepo::<FsResource>::default();
     #[cfg(feature = "ogcapi")]
     let sent_shares = InMemorySentShareRepo::<CollectionResource>::default();
-    let received_shares = InMemoryShareRepo::default();
+    let received_shares = ReceivedShareRepoMonitor::new(InMemoryShareRepo::default());
 
     let supported_protocols: Arc<Vec<Box<dyn Protocol>>> = Arc::new(vec![
         #[cfg(feature = "ogcapi")]

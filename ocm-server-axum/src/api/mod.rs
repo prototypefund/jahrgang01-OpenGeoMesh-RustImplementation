@@ -4,22 +4,28 @@
 
 #[cfg(feature = "ogcapi")]
 mod ogcapi;
+use ocm_drivers::shares::monitor::ReceivedShareEvent;
 #[cfg(feature = "ogcapi")]
 pub use ogcapi::ogcapi;
 use ogcapi_types::common::{Link, media_type::JSON};
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::{Stream, StreamExt};
 
 use std::{collections::HashSet, sync::Arc};
 
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    response::{IntoResponse, Response},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
     routing::{delete, get},
 };
 use http::{HeaderValue, StatusCode, Uri};
 use ocm_drivers::{
-    protocols::Protocol,
-    resources::ogcapi::CollectionResource,
+    protocols::Protocol, resources::ogcapi::CollectionResource,
+    shares::monitor::ReceivedShareRepoMonitor,
 };
 use ocm_types::{
     common::{OcmAddress, ShareType},
@@ -57,7 +63,7 @@ where
     R: ResourceRepo<Item = RT>,
 {
     sent_shares: SS,
-    received_shares: S,
+    received_shares: ReceivedShareRepoMonitor<S>,
     resource_repo: R,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
     scheme: String,
@@ -66,7 +72,7 @@ where
 
 pub fn user_api<S, SS, RT, R>(
     sent_shares: SS,
-    received_shares: S,
+    received_shares: ReceivedShareRepoMonitor<S>,
     resource_repo: R,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
     scheme: &str,
@@ -89,6 +95,7 @@ where
 
     Router::new()
         .route("/received-shares", get(list_received_shares))
+        .route("/received-shares/subscribe", get(subscribe_received_shares))
         .route(OUTBOX_ROUTE, get(list_sent_shares).post(send_share))
         .route(
             &format!("{OUTBOX_ROUTE}/{{provider_id}}"),
@@ -127,6 +134,37 @@ where
     }
 }
 
+async fn subscribe_received_shares<S, SS, RT, R>(
+    State(state): State<AppState<S, SS, RT, R>>,
+    Extension(Host(ocm_server_address)): Extension<Host>,
+    Extension(user): Extension<User>,
+) -> Sse<impl Stream<Item = Result<Event, axum::Error>>>
+where
+    S: ReceivedShareRepo,
+    SS: SentShareRepo,
+    RT: Resource,
+    R: ResourceRepo<Item = RT>,
+{
+    let recipient: OcmAddress = format!("{}@{}", user.id, ocm_server_address)
+        .try_into()
+        .expect("Invalid OCM Address");
+
+    let stream = BroadcastStream::new(state.received_shares.subscribe())
+        .filter_map(|event| event.ok())
+        .filter(move |share_event| share_event.get_recipient() == &recipient)
+        .map(|share_event| {
+            Event::default()
+                .event(match share_event {
+                    ReceivedShareEvent::Create(_) => "create",
+                    ReceivedShareEvent::Update(_) => "update",
+                    ReceivedShareEvent::Delete(_) => "delete",
+                })
+                .json_data(Share::from((share_event.into_share(), vec![])))
+        });
+
+    Sse::new(stream).keep_alive(KeepAlive::new())
+}
+
 async fn list_sent_shares<S, SS, RT, R>(
     State(state): State<AppState<S, SS, RT, R>>,
     Extension(Host(ocm_server_address)): Extension<Host>,
@@ -156,7 +194,7 @@ where
                             href: resource.uri().to_string(),
                             rel: "via".to_string(),
                             r#type: Some(JSON.to_string()),
-                            hreflang: None, 
+                            hreflang: None,
                             title: Some("Access to the local shared resource".to_string()),
                             length: None,
                         }]
@@ -238,7 +276,7 @@ impl From<(NewShare, Vec<Link>)> for Share {
             resource_type,
             expiration,
             protocol_names,
-            links
+            links,
         }
     }
 }

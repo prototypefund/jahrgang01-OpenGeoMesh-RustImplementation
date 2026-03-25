@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use super::protocols::MultiProtocol;
 
-type ReceivedShare = (NewShare, MultiProtocol);
+pub type ReceivedShare = (NewShare, MultiProtocol);
 
 /// Implement this trait to persist received shares.
 ///
