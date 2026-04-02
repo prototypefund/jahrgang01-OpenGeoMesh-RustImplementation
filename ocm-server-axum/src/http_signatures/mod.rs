@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-
 use axum::body::Bytes;
 use axum::middleware::Next;
 use axum::response::IntoResponse;

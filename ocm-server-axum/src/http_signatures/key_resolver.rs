@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+//
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
 //! This module provides functionality to resolve a public signing key based on a keyid URI
 use std::str::FromStr;
 
