@@ -2011,6 +2011,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "opengeomesh"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "envconfig",
+ "htpasswd-verify",
+ "http",
+ "ocm-drivers",
+ "ocm-server-axum",
+ "opencloudmesh",
+ "reqwest",
+ "rustls",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tower_allowed_hosts",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "openssl-probe"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

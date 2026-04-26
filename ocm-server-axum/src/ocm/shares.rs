@@ -9,7 +9,6 @@ use axum::{
     routing::post,
 };
 use http::StatusCode;
-use ocm_drivers::protocols::Protocol;
 use ocm_types::{
     discovery::Criterium,
     share::{NewShare, SendingServer, ShareCreationResponse},
@@ -17,7 +16,7 @@ use ocm_types::{
 use opencloudmesh::{
     common::HttpClient,
     discovery::discover,
-    drivers::{shares::ReceivedShareRepo, users::UserRepo},
+    drivers::{shares::ReceivedShareRepo, users::UserRepo, protocols::Protocol},
     share::{ReceiveShareError, SHARE_ENDPOINT, receive_share},
 };
 use tower_allowed_hosts::Host;

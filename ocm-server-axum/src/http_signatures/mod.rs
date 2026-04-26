@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: 2026 Matthias Kraus <info@opengeomesh.org>
+// SPDX-FileCopyrighcratetText: 2026 Matthias Kraus <info@opengeomesh.org>
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
@@ -23,7 +23,6 @@ use ocm_types::share::SendingServer;
 
 pub(crate) mod key_provider;
 mod key_resolver;
-
 
 const COVERED_COMPONENTS: &[&str] = &[
     "@request-target",
@@ -93,6 +92,8 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
     req.set_message_signature(&signature_params, key, None)
         .await
         .unwrap();
+
+    dbg!(&req);
     // TODO validate outgoing signatures?
     // let public_key = key.clone().public_key();
     // req.verify_message_signature(&public_key, Some(key_id))
@@ -115,11 +116,14 @@ pub async fn ocm_signature_validation_middleware(
             let bytes = body_bytes.to_bytes();
             let request = Request::from_parts(parts.clone(), Full::new(bytes.clone()));
 
+            dbg!(&request);
+
             // FIXME allow_http_fallback should be false by default!!
             let key_id = match validated_ocm_http_signature(&request, true).await {
                 Ok(key_id) => key_id,
                 Err(e) => return e,
             };
+            dbg!(&key_id);
             // Unwraps are safe here as we already know the key_id was sucessfully used for
             // discovery
             let sending_server =
@@ -151,17 +155,21 @@ where
                 let algorithm_name = algorithm_name.unwrap();
                 let key_id = key_id.unwrap();
 
-                let public_key =
-                    match key_resolver::try_discover_public_key(&algorithm_name, &key_id, allow_http_fallback)
-                        .await
-                    {
-                        Ok(pk) => pk,
-                        Err(e) => {
-                            last_error = e;
-                            continue;
-                        }
-                    };
+                let public_key = match key_resolver::try_discover_public_key(
+                    &algorithm_name,
+                    &key_id,
+                    allow_http_fallback,
+                )
+                .await
+                {
+                    Ok(pk) => pk,
+                    Err(e) => {
+                        last_error = e;
+                        continue;
+                    }
+                };
 
+                dbg!(&key_id);
                 let res = receiver(req, &public_key, &key_id)
                     .await
                     .map_err(hypersig_error_to_response);
@@ -174,7 +182,10 @@ where
             }
             Err(last_error)
         }
-        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()),
+        Err(e) => {
+            dbg!(&e);
+            Err(hypersig_error_to_response(e))
+        }
     }
 }
 

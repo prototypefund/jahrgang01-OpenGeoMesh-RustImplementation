@@ -1,3 +1,5 @@
 [workspace]
 resolver = "3"
-members = [ "ocm-drivers", "ocm-server-axum", "ocm-types", "opencloudmesh"]
+members = [ "ocm-drivers", "ocm-server-axum", "ocm-types", "opencloudmesh", "examples/*"]
+
+exclude = ["examples/*"]

@@ -5,10 +5,10 @@
 use std::{collections::HashMap, sync::Arc};
 
 use axum::Router;
-use ocm_drivers::protocols::Protocol;
 use ocm_types::common::ShareType;
 use opencloudmesh::{
     common::HttpClient,
+    drivers::protocols::Protocol,
     drivers::{resources::ResourceRepo, shares::{ReceivedShareRepo, SentShareRepo}, users::UserRepo},
 };
 

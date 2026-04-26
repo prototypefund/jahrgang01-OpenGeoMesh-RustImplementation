@@ -2,10 +2,8 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-#[cfg(feature = "ogcapi")]
 mod ogcapi;
 use ocm_drivers::shares::monitor::ReceivedShareEvent;
-#[cfg(feature = "ogcapi")]
 pub use ogcapi::ogcapi;
 use ogcapi_types::common::{Link, media_type::JSON};
 use tokio_stream::wrappers::BroadcastStream;
@@ -50,7 +48,7 @@ use tower_allowed_hosts::Host;
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::http_client::ReqwestClient;
+use ocm_server_axum::http_client::ReqwestClient;
 
 const OUTBOX_ROUTE: &str = "/sent-shares";
 
