@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+mod api;
+
 use axum::error_handling::HandleErrorLayer;
 use envconfig::Envconfig;
 use http::{StatusCode, Uri};
@@ -13,7 +15,7 @@ use ocm_drivers::{
     protocols::opengeomesh::{OpenGeoMesh, OpenGeoMeshProxy},
     resources::ogcapi::{CollectionResource, OgcApi},
 };
-use ocm_server_axum::{http_client::ReqwestClient, setup_ocm_router};
+use ocm_server_axum::{auth::HtpasswdLayer, http_client::ReqwestClient, setup_ocm_router};
 use opencloudmesh::drivers::protocols::Protocol;
 use tokio::signal;
 #[cfg(feature = "htpasswd-users")]
@@ -21,7 +23,6 @@ use std::fs::File;
 use std::sync::Arc;
 use tower_http::cors::CorsLayer;
 
-use ocm_server_axum::{api::user_api, auth::HtpasswdLayer};
 use opencloudmesh::drivers::shares::{InMemorySentShareRepo, InMemoryShareRepo};
 use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
@@ -127,7 +128,7 @@ async fn main() {
     #[cfg(feature = "htpasswd-users")]
     let app = app.nest(
         "/api/",
-        user_api(
+        api::user_api(
             sent_shares.clone(),
             received_shares.clone(),
             resource_repo.clone(),
@@ -143,7 +144,7 @@ async fn main() {
     #[cfg(feature = "htpasswd-users")]
     let app = app.nest_service(
         "/api/ogc/",
-        ocm_server_axum::api::ogcapi(received_shares, client.clone())
+        api::ogcapi(received_shares, client.clone())
             .layer(htpasswd_layer)
             .layer(cors_layer),
     );

@@ -93,7 +93,12 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
         .await
         .unwrap();
 
-    dbg!(&req);
+    req.headers_mut().get_mut("signature").map(|sig_value| {
+        let value = sig_value.to_str().unwrap().to_string();
+        let (sig, value) = value.split_once("=").unwrap();
+        *sig_value = format!("{sig}=:{value}:").try_into().unwrap();
+    });
+
     // TODO validate outgoing signatures?
     // let public_key = key.clone().public_key();
     // req.verify_message_signature(&public_key, Some(key_id))
@@ -116,14 +121,11 @@ pub async fn ocm_signature_validation_middleware(
             let bytes = body_bytes.to_bytes();
             let request = Request::from_parts(parts.clone(), Full::new(bytes.clone()));
 
-            dbg!(&request);
-
             // FIXME allow_http_fallback should be false by default!!
             let key_id = match validated_ocm_http_signature(&request, true).await {
                 Ok(key_id) => key_id,
                 Err(e) => return e,
             };
-            dbg!(&key_id);
             // Unwraps are safe here as we already know the key_id was sucessfully used for
             // discovery
             let sending_server =
@@ -169,7 +171,6 @@ where
                     }
                 };
 
-                dbg!(&key_id);
                 let res = receiver(req, &public_key, &key_id)
                     .await
                     .map_err(hypersig_error_to_response);
@@ -182,10 +183,7 @@ where
             }
             Err(last_error)
         }
-        Err(e) => {
-            dbg!(&e);
-            Err(hypersig_error_to_response(e))
-        }
+        Err(e) => Err(hypersig_error_to_response(e)),
     }
 }
 
@@ -198,8 +196,15 @@ async fn receiver<B>(
 where
     B: http_body::Body + Send + Sync,
 {
-    // FIXME make sure all required signature components are available
-    req.verify_message_signature(public_key, Some(key_id)).await
+    let components = req.get_signature_params()?;
+    COVERED_COMPONENTS.iter().all(|&component| {
+        components.contains_key(component)
+    });
+
+    Ok(req
+        .verify_message_signature(public_key, Some(key_id))
+        .await
+        .unwrap())
 }
 
 fn hypersig_error_to_response(e: httpsig_hyper::HyperSigError) -> Response<axum::body::Body> {
