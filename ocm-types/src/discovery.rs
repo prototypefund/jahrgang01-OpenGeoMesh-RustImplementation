@@ -68,13 +68,6 @@ pub struct Discovery {
     /// ```
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub criteria: Option<Vec<Criterium>>,
-    /// The signatory used to sign outgoing request to confirm its origin.
-    /// The signatory is optional but it MUST contain `id` and `publicKeyPem`.
-    #[deprecated(
-        note = "Use public keys at `/.well-known/jwks.json` instead for RFC 9421 support"
-    )]
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub public_key: Option<PublicKey>,
     /// Optional URL path of a web page where a user can accept an invite, when
     /// query parameters "token" and "providerDomain" are provided.
     /// Implementations that offer the invites capability SHOULD provide this URL
@@ -94,22 +87,6 @@ pub struct Discovery {
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ApiVersion(pub String);
-
-#[allow(rustdoc::bare_urls)]
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PublicKey {
-    /// unique id of the key in URI format. The hostname set the origin
-    /// of the request and MUST be identical to the current discovery endpoint.
-    /// example: https://my-cloud-storage.org/ocm#signature
-    pub key_id: String,
-    /// PEM-encoded version of the public key.
-    /// example:
-    ///  -----BEGIN PUBLIC KEY-----
-    ///     MII...QDD
-    ///  -----END PUBLIC KEY-----
-    pub public_key_pem: String,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

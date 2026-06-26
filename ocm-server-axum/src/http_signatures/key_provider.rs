@@ -105,23 +105,6 @@ pub async fn get_or_create_secret_key(
     }
 }
 
-pub fn get_public_key_pem(public_key: &PublicKey) -> Result<String, SecretKeyError> {
-    use rsa::pkcs8::EncodePublicKey;
-    match public_key {
-        httpsig_hyper::prelude::PublicKey::EcdsaP256Sha256(_) => unimplemented!(),
-        httpsig_hyper::prelude::PublicKey::EcdsaP384Sha384(_) => unimplemented!(),
-        httpsig_hyper::prelude::PublicKey::Ed25519(public_key) => Ok(public_key.to_pem()),
-        httpsig_hyper::prelude::PublicKey::RsaV1_5Sha256(verifying_key) => {
-            let rsa_public_key: &RsaPublicKey = verifying_key.as_ref();
-            Ok(rsa_public_key.to_public_key_pem(rsa::pkcs1::LineEnding::LF).unwrap())
-        }
-        httpsig_hyper::prelude::PublicKey::RsaPssSha512(verifying_key) => {
-            let rsa_public_key: &RsaPublicKey = verifying_key.as_ref();
-            Ok(rsa_public_key.to_public_key_pem(rsa::pkcs1::LineEnding::LF).unwrap())
-        }
-    }
-}
-
 pub fn get_public_key_jwk(
     public_key: &PublicKey,
     key_id: Option<String>,

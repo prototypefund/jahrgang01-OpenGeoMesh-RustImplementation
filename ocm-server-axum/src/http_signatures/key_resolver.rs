@@ -8,6 +8,7 @@ use std::str::FromStr;
 use axum::response::IntoResponse;
 use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
+use http::StatusCode;
 use httpsig_hyper::prelude::AlgorithmName;
 use httpsig_hyper::prelude::PublicKey;
 use jsonwebtoken::jwk::EllipticCurve;
@@ -15,12 +16,6 @@ use jsonwebtoken::jwk::EllipticCurve;
 use jsonwebtoken::jwk::AlgorithmParameters;
 use opencloudmesh::common::HttpClient;
 use rsa::BoxedUint;
-
-use super::sig_error_to_response;
-
-use axum::Json;
-
-use opencloudmesh::discovery::discover;
 
 use jsonwebtoken::jwk::JwkSet;
 
@@ -31,7 +26,6 @@ use http::Uri;
 use http::Response;
 
 pub(crate) async fn try_discover_public_key(
-    algorithm_name: &httpsig_hyper::prelude::AlgorithmName,
     key_id: &str,
     allow_http_fallback: bool,
 ) -> Result<PublicKey, Response<axum::body::Body>> {
@@ -79,22 +73,13 @@ pub(crate) async fn try_discover_public_key(
         } else {
             tracing::error!("Failed to parse jwks response!");
         };
-    };
+    }
 
-    let sender_discovery = discover(&client, &fqdn)
-        .await
-        .map_err(|e| (e.status_code(), Json(ocm_types::error::Error::from(e))).into_response())?;
-
-    dbg!(algorithm_name);
-    // This just assumes the provided key matches the algorithm used for the signature
-    let public_key = PublicKey::from_pem(
-        algorithm_name,
-        #[allow(deprecated)] // Allow usage of deprecated field for backwards compatibility
-        &sender_discovery.public_key.unwrap().public_key_pem,
+    Err((
+        StatusCode::UNAUTHORIZED,
+        "Failed to find public key for HTTP Signature",
     )
-    .map_err(sig_error_to_response)?;
-    tracing::debug!("Resolved public key '{key_id}' via legacy discovery");
-    Ok(public_key)
+        .into_response())
 }
 
 pub(crate) fn try_public_key_from_jwk(jwk: &jsonwebtoken::jwk::Jwk) -> Option<PublicKey> {

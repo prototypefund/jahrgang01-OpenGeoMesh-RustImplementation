@@ -93,11 +93,11 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
         .await
         .unwrap();
 
-    req.headers_mut().get_mut("signature").map(|sig_value| {
+    if let Some(sig_value) = req.headers_mut().get_mut("signature") {
         let value = sig_value.to_str().unwrap().to_string();
         let (sig, value) = value.split_once("=").unwrap();
         *sig_value = format!("{sig}=:{value}:").try_into().unwrap();
-    });
+    };
 
     // TODO validate outgoing signatures?
     // let public_key = key.clone().public_key();
@@ -153,23 +153,18 @@ where
             // check if there is at least one signature for which the public key can be resolved
             // using OCM discovery and where the signature is valid
             for signature in signatures {
-                let (algorithm_name, key_id) = signature.1;
-                let algorithm_name = algorithm_name.unwrap();
+                let (_algorithm_name, key_id) = signature.1;
                 let key_id = key_id.unwrap();
 
-                let public_key = match key_resolver::try_discover_public_key(
-                    &algorithm_name,
-                    &key_id,
-                    allow_http_fallback,
-                )
-                .await
-                {
-                    Ok(pk) => pk,
-                    Err(e) => {
-                        last_error = e;
-                        continue;
-                    }
-                };
+                let public_key =
+                    match key_resolver::try_discover_public_key(&key_id, allow_http_fallback).await
+                    {
+                        Ok(pk) => pk,
+                        Err(e) => {
+                            last_error = e;
+                            continue;
+                        }
+                    };
 
                 let res = receiver(req, &public_key, &key_id)
                     .await
@@ -197,9 +192,9 @@ where
     B: http_body::Body + Send + Sync,
 {
     let components = req.get_signature_params()?;
-    COVERED_COMPONENTS.iter().all(|&component| {
-        components.contains_key(component)
-    });
+    COVERED_COMPONENTS
+        .iter()
+        .all(|&component| components.contains_key(component));
 
     Ok(req
         .verify_message_signature(public_key, Some(key_id))

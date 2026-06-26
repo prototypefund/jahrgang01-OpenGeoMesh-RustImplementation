@@ -4,21 +4,20 @@
 
 use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
 use jsonwebtoken::jwk::{Jwk, JwkSet};
-use ocm_types::discovery::{Capability, Criterium, Discovery, PublicKey, Resource};
+use ocm_types::discovery::{Capability, Criterium, Discovery, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 use tower_allowed_hosts::Host;
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
 use crate::http_signatures::key_provider::{
-    AlgorithmName, get_or_create_secret_key, get_public_key_jwk, get_public_key_pem,
+    AlgorithmName, get_or_create_secret_key, get_public_key_jwk,
 };
 
 #[derive(Debug, Clone)]
 pub struct AppState {
     scheme: &'static str,
     require_signature: bool,
-    public_key_pem: Option<String>,
     public_key_jwk: Option<Jwk>,
     resource_types: Vec<Resource>,
 }
@@ -38,7 +37,7 @@ pub async fn discovery(
     require_signature: bool,
     resource_types: Vec<Resource>,
 ) -> Router {
-    let (public_key_pem, public_key_jwk) = if require_signature {
+    let public_key_jwk = if require_signature {
         #[cfg(not(feature = "nextcloud-hacks"))]
         let algorithm = AlgorithmName::Ed25519;
         #[cfg(feature = "nextcloud-hacks")]
@@ -48,12 +47,9 @@ pub async fn discovery(
             .await
             .expect("Failed to get secret key")
             .public_key();
-        (
-            get_public_key_pem(&public_key).ok(),
-            get_public_key_jwk(&public_key, None).ok(),
-        )
+        get_public_key_jwk(&public_key, None).ok()
     } else {
-        (None, None)
+        None
     };
     Router::new()
         .route(DISCOVERY_ENDPOINT, get(handler))
@@ -66,7 +62,6 @@ pub async fn discovery(
         .with_state(AppState {
             scheme,
             require_signature,
-            public_key_pem,
             public_key_jwk,
             resource_types,
         })
@@ -78,7 +73,11 @@ pub async fn handler(
 ) -> impl IntoResponse {
     let (scheme, require_signature) = (state.scheme, state.require_signature);
     let capabilities = if require_signature {
-        Some(vec![Capability::ProtocolObject, Capability::Notifications, Capability::HttpSig])
+        Some(vec![
+            Capability::ProtocolObject,
+            Capability::Notifications,
+            Capability::HttpSig,
+        ])
     } else {
         Some(vec![Capability::ProtocolObject, Capability::Notifications])
     };
@@ -89,20 +88,7 @@ pub async fn handler(
         end_point: format!("{scheme}://{fqdn}"),
         resource_types: state.resource_types,
         capabilities,
-        criteria: if require_signature {
-            Some(vec![Criterium::HttpRequestSignatures])
-        } else {
-            None
-        },
-        #[allow(deprecated)] // Allow usage of deprecated field for backwards compatibility
-        public_key: if state.public_key_pem.is_some() {
-            Some(PublicKey {
-                key_id: format!("{scheme}://{fqdn}/.well-known/ocm#signature"),
-                public_key_pem: state.public_key_pem.unwrap().clone(),
-            })
-        } else {
-            None
-        },
+        criteria: require_signature.then_some(vec![Criterium::HttpRequestSignatures]),
         ..Default::default()
     };
     Json(discovery)
