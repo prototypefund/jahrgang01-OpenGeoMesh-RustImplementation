@@ -18,10 +18,12 @@ This crate is based on the types implemented in [ocm-types](../ocm-types) and ca
 See [ocm-server-axum](../ocm-server-axum) for an implementation of a service including OpenCloudMesh support.
 
 ## Supported API Flows
-
+equest a user of an
+  OCM server to share a resource.
 | Flow | Description | State |
 | --- | --- | --- |
 | Discover | Get properties and capabilites offered by an OCM instance.  | ✓ |
 | Share | Send and receive shares. | ✓ |
 | Notifications | Inform sending or receiving instances about changes to shares. | ✓ |
 | Invite Flow | Establish contact between instances based on invites |⏳ |
+| Request Share | Request a user of an OCM server to share a resource. |⏳ |

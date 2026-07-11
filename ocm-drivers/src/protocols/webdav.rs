@@ -17,13 +17,17 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use dav_server::{DavHandler, DavMethodSet, fakels::FakeLs, localfs::LocalFs};
 use http::{Request, Response, StatusCode, Uri, header::AUTHORIZATION, uri::InvalidUri};
 use http_body_util::BodyExt;
-use ocm_types::share::{AccessType, NewShare, WebDavPermissions, WebDavProperties};
+use ocm_types::{
+    discovery::Discovery,
+    share::{AccessType, NewShare, WebDavPermissions, WebDavProperties},
+};
 use opencloudmesh::drivers::{
     protocols::{MultiProtocol, Permission, ProtocolError},
     resources::Resource,
     shares::{ProviderId, SentShareRepo},
 };
 use prefixed_api_key::{PrefixedApiKeyController, rand::rngs::OsRng, sha2::Sha256};
+use serde_json::{Value, json};
 use tower::Service;
 
 use crate::{protocols::Protocol, resources::fs::FsResource};
@@ -61,8 +65,8 @@ fn convert_permission(value: &Permission) -> WebDavPermissions {
     }
 }
 
-impl Protocol for Webdav<FsResource> {
-    fn new(endpoint: Uri) -> Self {
+impl Webdav<FsResource> {
+    pub fn new(endpoint: Uri) -> Self {
         Self {
             endpoint,
             res: PhantomData,
@@ -75,16 +79,58 @@ impl Protocol for Webdav<FsResource> {
                 .expect("Failed to setup PrefixedApiKeyController"),
         }
     }
+}
 
+impl Protocol for Webdav<FsResource> {
     fn share_resource(
         &self,
         provider_id: &ProviderId,
         permissions: &HashSet<Permission>,
+        receiving_server: &Discovery,
     ) -> Result<MultiProtocol, &'static str> {
         let shared_key = self.key_controller.generate_key();
+
+        let uri = receiving_server
+            .resource_types
+            .iter()
+            .find(|rt| rt.name == FsResource::RESOURCE_TYPE)
+            .and_then(|rt| rt.protocols.get(&format!("{}-receive", self.identifier())))
+            .and_then(|prefs| {
+                dbg!(&prefs);
+                dbg!(&self.endpoint);
+                match prefs.get("uri") {
+                    // provide an absolute URI if requested and possible based on the protocol endpoint
+                    Some(Value::String(uri))
+                        if uri == "absolute" && self.endpoint.authority().is_some() =>
+                    {
+                        Some(())
+                    }
+                    _ => None,
+                }
+            })
+            .map(|_| {
+                let mut parts = self.endpoint.clone().into_parts();
+
+                let path_and_query = match parts.path_and_query {
+                    Some(ref pq) => {
+                        let query = pq.query().map_or(String::new(), |q| format!("&{q}"));
+                        format!(
+                            "{}/{}{query}",
+                            pq.path().trim_end_matches('/'),
+                            provider_id.as_ref()
+                        )
+                    }
+                    None => format!("/{}", provider_id.as_ref()),
+                };
+
+                parts.path_and_query = path_and_query.try_into().ok();
+                Uri::from_parts(parts).unwrap().to_string()
+            })
+            .unwrap_or_else(|| provider_id.to_owned().into());
+
         let webdav_properties = WebDavProperties {
             access_types: vec![AccessType::Remote],
-            uri: provider_id.to_owned().into(),
+            uri,
             shared_secret: Some(format!(
                 "{}:{}",
                 provider_id.as_ref(),
@@ -108,7 +154,18 @@ impl Protocol for Webdav<FsResource> {
         IDENTIFIER
     }
 
-    fn resolve_client_properties(
+    fn supported_resource_types(&self) -> &[&str] {
+        &[FsResource::RESOURCE_TYPE]
+    }
+
+    fn access_properties(&self) -> (String, Value) {
+        (
+            self.identifier().to_string(),
+            Value::String(self.endpoint.to_string()),
+        )
+    }
+
+    fn resolve_access_properties(
         &self,
         sending_server: &ocm_types::discovery::Discovery,
         new_share: &NewShare,
@@ -138,8 +195,12 @@ impl Protocol for Webdav<FsResource> {
         })
     }
 
-    fn supported_resource_types(&self) -> &[&str] {
-        &[FsResource::RESOURCE_TYPE]
+    fn receive_preferences(&self) -> (String, Value) {
+        // request absolute access URIs as these avoid the need to resolve the base endpoint.
+        (
+            format!("{}-receive", self.identifier()),
+            json!({"uri": "absolute"}),
+        )
     }
 }
 
@@ -342,4 +403,48 @@ fn extract_basic_auth(req: &Request<axum_core::body::Body>) -> Option<(String, S
             cred.split_once(':')
                 .map(|(u, p)| (u.to_owned(), p.to_owned()))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, HashSet};
+
+    use http::Uri;
+    use ocm_types::discovery::{Discovery, Resource};
+    use opencloudmesh::drivers::protocols::{Permission, Protocol};
+
+    use super::Webdav;
+
+    #[test]
+    fn share_absolute_uri() {
+        let dav_endpoint = "https://example.org/dav";
+        let protocol = Webdav::new(Uri::from_static(dav_endpoint));
+        let discovery = Discovery {
+            resource_types: vec![Resource {
+                name: "file".to_string(),
+                share_types: vec![],
+                protocols: HashMap::from_iter(vec![
+                    protocol.access_properties(),
+                    protocol.receive_preferences(),
+                ]),
+            }],
+            ..Default::default()
+        };
+
+        let access_details = protocol
+            .share_resource(
+                &"provider_id".to_string().into(),
+                &HashSet::from_iter(vec![Permission::Read]),
+                &discovery,
+            )
+            .unwrap();
+        dbg!(&access_details);
+        dbg!(&discovery);
+
+        assert!(
+            access_details
+                .webdav
+                .is_some_and(|props| props.uri == format!("{dav_endpoint}/provider_id"))
+        );
+    }
 }

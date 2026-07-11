@@ -312,6 +312,12 @@ where
         Uri::try_from(sending_gesture.share_with.get_server_url()).expect("Invalid share_with!");
     
     tracing::debug!("Sending share to: \n {:?}", receiving_server);
+    let receiving_server = discover(&state.client, &receiving_server)
+        .await
+        .map_err(|e| (e.status_code(), Json(e.into())))?;
+
+    tracing::debug!("Discovered Receiving Server: \n {:?}", receiving_server);
+
 
     let provider_id: ProviderId = Uuid::new_v4().to_string().into();
 
@@ -325,7 +331,7 @@ where
                 .contains(&resource.resource_type())
             {
                 protocol
-                    .share_resource(&provider_id, &sending_gesture.permissions)
+                    .share_resource(&provider_id, &sending_gesture.permissions, &receiving_server)
                     .ok()
             } else {
                 None
@@ -337,12 +343,6 @@ where
     let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
         .try_into()
         .expect("Invalid OCM Address");
-
-    let receiving_server = discover(&state.client, &receiving_server)
-        .await
-        .map_err(|e| (e.status_code(), Json(e.into())))?;
-
-    tracing::debug!("Discovered Receiving Server: \n {:?}", receiving_server);
 
     let (new_share, share_response) = opencloudmesh::share::send_share(
         &state.client,

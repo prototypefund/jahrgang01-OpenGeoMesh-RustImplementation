@@ -14,16 +14,13 @@ use ocm_types::{
 };
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::json;
 use serde_json::Value;
 
 use super::shares::ProviderId;
 
 /// This trait represents protocols which can be used for data transfer between OCM Servers.
 pub trait Protocol: Send + Sync + 'static {
-    // TODO drop from trait from trait
-    fn new(endpoint: Uri) -> Self
-    where
-        Self: Sized;
 
     /// Share a resource using this protocol.
     ///
@@ -34,7 +31,8 @@ pub trait Protocol: Send + Sync + 'static {
         &self,
         // TODO pass resource as ref as well?
         provider_id: &ProviderId,
-        permissions: &HashSet<Permission>
+        permissions: &HashSet<Permission>,
+        receiving_server: &Discovery,
     ) -> Result<MultiProtocol, &'static str>;
 
     /// Protocol specific URL prefix to access resources shared by this OCM Server using this
@@ -52,20 +50,33 @@ pub trait Protocol: Send + Sync + 'static {
     /// Examples: `file`, `folder`, `calendar`, ...
     fn supported_resource_types(&self) -> &[&str];
 
-    /// This translates URLs relative to URL prefixes to URLs relative to Sending Server root path.
-    fn resolve_client_properties(
+    /// Protocol specific details provided via [Discovery] necessary to access shares provided by
+    /// this server via this protocol.
+    ///
+    /// Example: ("webdav", "/dav") specifying that relative URIs in webdav shares need to be based
+    /// relative to the /dav endpoint on this server.
+    fn access_properties(&self) -> (String, Value);
+
+    /// This resulves how to access a share based on information from the [NewShare] and
+    /// [Discovery] of the SendingServer, e.g. by translating relative URLs  to absolute URLs.
+    fn resolve_access_properties(
         &self,
         sending_server: &Discovery,
         new_share: &NewShare,
     ) -> Result<MultiProtocol, ProtocolError>;
+
+    /// Announce the capability to receive shares via this protocol in [Discovery]. This MAY provide additional
+    /// preferences on the received shares.
+    fn receive_preferences(&self) -> (String, Value) {
+        (format!("{}-receive", self.identifier()), json!({}))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Hash, PartialEq, Eq)]
 pub enum Permission {
     Read,
-    Write
+    Write,
 }
-
 
 /// unifies legacy protocol formats. Should store resolved absolute protocol endpoints for received
 /// shares.

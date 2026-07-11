@@ -13,7 +13,10 @@ pub const SHARE_ENDPOINT: &str = "/shares";
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::{HashMap, HashSet}, str::FromStr};
+    use std::{
+        collections::{HashMap, HashSet},
+        str::FromStr,
+    };
 
     use http::Uri;
     use ocm_types::{
@@ -67,18 +70,21 @@ mod tests {
     #[derive(Debug, Clone)]
     struct TestProtocol(Uri);
 
-    impl Protocol for TestProtocol {
+    impl TestProtocol {
         fn new(endpoint: Uri) -> Self
         where
             Self: Sized,
         {
             Self(endpoint)
         }
+    }
 
+    impl Protocol for TestProtocol {
         fn share_resource(
             &self,
             _provider_id: &crate::drivers::shares::ProviderId,
-            _permissions: &HashSet<Permission>
+            _permissions: &HashSet<Permission>,
+            _sending_server: &Discovery,
         ) -> Result<MultiProtocol, &'static str> {
             Ok(MultiProtocol {
                 additional_protocols: HashMap::from_iter([(
@@ -103,7 +109,11 @@ mod tests {
             &[TestResource::RESOURCE_TYPE]
         }
 
-        fn resolve_client_properties(
+        fn access_properties(&self) -> (String, Value) {
+            unimplemented!()
+        }
+
+        fn resolve_access_properties(
             &self,
             _sending_server: &Discovery,
             new_share: &NewShare,
@@ -185,7 +195,11 @@ mod tests {
     ) {
         let test_protocol = TestProtocol::new("/test".parse().unwrap());
         let protocol = test_protocol
-            .share_resource(&"test".to_string().into(), &HashSet::new())
+            .share_resource(
+                &"test".to_string().into(),
+                &HashSet::new(),
+                receiving_server,
+            )
             .unwrap();
 
         let new_share = NewShare {

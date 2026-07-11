@@ -74,11 +74,11 @@ fn provided_resources_and_protocols(
         .iter()
         .map(|resource_type| {
             // FIXME filter for protocols supporting given resource
-            let protocols = supported_protocols.iter().map(|protocol| {
-                (
-                    protocol.identifier().to_owned(),
-                    protocol.endpoint().to_string(),
-                )
+            let protocols = supported_protocols.iter().flat_map(|protocol| {
+                [
+                    protocol.access_properties(),
+                    protocol.receive_preferences()
+                ]
             });
 
             ocm_types::discovery::Resource {

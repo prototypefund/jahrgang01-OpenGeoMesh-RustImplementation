@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::common::ShareType;
 
@@ -156,57 +157,37 @@ pub struct Resource {
     /// Implementations MUST support at least `webdav` for `file` resources,
     /// any other combination of resources and protocols is optional.
     ///
-    // properties:
-    //   webdav:
-    //     type: string
-    //     description: >
-    //       The top-level WebDAV path at this endpoint. In order to
-    //       access
-    //       a remote shared resource, implementations SHOULD
-
-    //     use this path
-    //       as a prefix (see sharing examples).
-    //   webapp:
-    //     type: string
-    //     description: >
-    //       The top-level path for web apps at this endpoint. In order
-    //       to
-    //       access a remote web app, implementations SHOULD use this path
-    //       as a prefix (see sharing examples).
-    //   datatx:
-    //     type: string
-    //     description: >
-    //       The top-level path to be used for data transfers. In order
-    //       to
-    //       access a remote shared resource, implementations SHOULD use
-    //       this path as a prefix (see sharing examples). In addition,
-    //       implementations are expected to execute the transfer using
-    //       WebDAV as the wire protocol.
-    // patternProperties:
-    //   ^.*$:
-    //     type: string
-    //     description: >
-    //       Any additional protocol supported for this resource type
-    //       MAY
-    //       be advertised here, where the value MAY correspond to a top-level
-    //       URI to be used for that protocol.
+    /// The `protocols` object distinguishes a server's role for each
+    /// protocol: a property named after the protocol (e.g. `webdav`,
+    /// `webapp`, `ssh`) advertises support for acting as a Sending
+    /// Server, while a property suffixed with `-receive` (e.g.
+    /// `webdav-receive`, `webapp-receive`, `ssh-receive`) advertises
+    /// support for acting as a Receiving Server.
     /// ```
     /// use std::collections::HashMap;
+    /// use serde_json::Value;
+    /// use serde_json::json;
     ///
     /// let resources = HashMap::from_iter(vec![
-    ///     ("webdav".to_string(), "/remote/dav/ocm/".to_string()),
-    ///     ("webapp".to_string(), "/apps/ocm/".to_string()),
-    ///     ("talk".to_string(), "/apps/speed/api/".to_string()),
-    ///     ("ssh".to_string(), "example.org:2222".to_string())
+    ///     ("webdav".to_string(), Value::String("/remote/dav/ocm/".to_string())),
+    ///     ("webdav-receive".to_string(), json!({ "uri": "absolute" })),
+    ///     ("webapp".to_string(), json!({})),
+    ///     ("webapp-receive".to_string(), json!({ "targets": ["blank", "iframe"] })),
+    ///     ("talk".to_string(), Value::String("/apps/speed/api/".to_string())),
+    ///     ("ssh".to_string(), Value::String("example.org:2222".to_string())),
+    ///     ("ssh-receive".to_string(), json!({})),
     /// ].into_iter());
     ///
-    /// let json: HashMap<String,String> = serde_json::from_str(r#"{
+    /// let json: HashMap<String,Value> = serde_json::from_str(r#"{
     ///     "webdav": "/remote/dav/ocm/",
-    ///     "webapp": "/apps/ocm/",
+    ///     "webdav-receive": { "uri": "absolute" },
+    ///     "webapp": {},
+    ///     "webapp-receive": { "targets": ["blank", "iframe"] },
     ///     "talk": "/apps/speed/api/",
-    ///     "ssh": "example.org:2222"
+    ///     "ssh": "example.org:2222",
+    ///     "ssh-receive": {}
     /// }"#).unwrap();
     /// assert_eq!(resources, json);
     /// ```
-    pub protocols: HashMap<String, String>,
+    pub protocols: HashMap<String, Value>,
 }

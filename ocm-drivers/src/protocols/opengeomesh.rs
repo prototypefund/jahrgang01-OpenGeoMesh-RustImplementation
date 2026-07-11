@@ -41,8 +41,8 @@ pub struct OpenGeoMesh<R: Resource + Send + Sync> {
 
 impl ProtocolExt for OpenGeoMesh<CollectionResource> {}
 
-impl Protocol for OpenGeoMesh<CollectionResource> {
-    fn new(endpoint: Uri) -> Self {
+impl OpenGeoMesh<CollectionResource> {
+    pub fn new(endpoint: Uri) -> Self {
         Self {
             endpoint,
             res: PhantomData,
@@ -55,11 +55,14 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
                 .expect("Failed to setup PrefixedApiKeyController"),
         }
     }
+}
 
+impl Protocol for OpenGeoMesh<CollectionResource> {
     fn share_resource(
         &self,
         provider_id: &opencloudmesh::drivers::shares::ProviderId,
         permissions: &HashSet<Permission>,
+        _receiving_server: &Discovery,
     ) -> Result<MultiProtocol, &'static str> {
         let shared_key = self.key_controller.generate_key();
         let properties = OpenGeoMeshProperties {
@@ -85,7 +88,18 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
         IDENTIFIER
     }
 
-    fn resolve_client_properties(
+    fn supported_resource_types(&self) -> &[&str] {
+        &[CollectionResource::RESOURCE_TYPE]
+    }
+
+    fn access_properties(&self) -> (String, Value) {
+        (
+            self.identifier().to_string(),
+            Value::String(self.endpoint.to_string()),
+        )
+    }
+
+    fn resolve_access_properties(
         &self,
         sending_server: &Discovery,
         new_share: &NewShare,
@@ -114,10 +128,6 @@ impl Protocol for OpenGeoMesh<CollectionResource> {
             )]),
             ..Default::default()
         })
-    }
-
-    fn supported_resource_types(&self) -> &[&str] {
-        &[CollectionResource::RESOURCE_TYPE]
     }
 }
 

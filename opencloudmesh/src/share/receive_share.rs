@@ -123,7 +123,7 @@ fn normalize_protocols(
         .filter_map(|protocol| {
             // FIXME this silently drops errors, at least add logging
             protocol
-                .resolve_client_properties(sending_server_discovery, new_share)
+                .resolve_access_properties(sending_server_discovery, new_share)
                 .ok()
         })
         .fold(MultiProtocol::default(), |acc, p| {
