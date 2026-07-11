@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 mod protocols;
+mod request_share;
 
 pub use protocols::*;
 
