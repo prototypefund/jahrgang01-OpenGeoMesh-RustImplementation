@@ -59,7 +59,7 @@ pub struct Discovery {
     ///
     /// let criteria = vec![
     ///     Criterium::Allowlist,
-    ///     Criterium::Invite,
+    ///     Criterium::MustInvite,
     /// ];
     /// let json: Vec<Criterium> = serde_json::from_str(r#"[
     ///     "allowlist",
@@ -78,8 +78,10 @@ pub struct Discovery {
     /// /index.php/apps/sciencemesh/accept?token=zi5kooKu3ivohr9a&providerDomain=example.com.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub invite_accept_dialog: Option<String>,
-    /// URL of the token endpoint where the Sending Server can exchange a refreshToken
-    /// for a short-lived bearer token.
+    /// URL of the token endpoint hosted by
+    /// this OCM Server.  When this OCM Server acts as Sending Server, the
+    /// Receiving Server POSTs here to exchange a `sharedSecret` for a
+    /// short-lived bearer token.
     /// Implementations that offer the [Capability::ExchangeToken] MUST provide this URL
     /// as well.
     // TODO enforce token_end_point to be available when ExchangeToken Capability is advertised?
@@ -94,9 +96,18 @@ pub struct ApiVersion(pub String);
 pub enum Criterium {
     /// to indicate that API requests
     /// without http signatures will be rejected.
-    HttpRequestSignatures,
-    /// To indicate that API requests without token exchange will be rejected.
-    TokenExchange,
+    #[serde(alias = "http-request-signatures")]
+    MustUseHttpSig,
+    /// To indicate that when this OCM Server
+    /// acts as Receiving Server, it requires the code flow for all inbound
+    /// shares.  Shares that do not include `must-exchange-token` in
+    /// the requirements of each protocol offered for access will be
+    /// rejected.  An
+    /// OCM Server advertising this criterium MUST also expose the
+    /// `exchange-token` capability.
+    // TODO enforce capability
+    #[serde(alias = "token-exchange")]
+    MustExchangeToken,
     /// some servers MAY be blocked based on their address
     Denylist,
     /// unknown servers MAY be blocke
@@ -104,7 +115,8 @@ pub enum Criterium {
     /// an invite MUST have been exchanged between the
     /// sender and the receiver before a [crate::share::NewShare] can be
     /// sent
-    Invite,
+    #[serde(alias = "invite")]
+    MustInvite,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

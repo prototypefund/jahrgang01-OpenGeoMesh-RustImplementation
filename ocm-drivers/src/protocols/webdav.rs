@@ -5,11 +5,7 @@
 //! [Protocol] to share files and folders using [WebDAV](https://datatracker.ietf.org/doc/html/rfc4918).
 //! This is the default protocol used by OpenCloudMesh for Filesharing.
 use std::{
-    collections::HashSet,
-    convert::Infallible,
-    marker::PhantomData,
-    pin::Pin,
-    task::{Context, Poll},
+    collections::HashSet, convert::Infallible, marker::PhantomData, ops::Not, pin::Pin, task::{Context, Poll}
 };
 
 use base64::{Engine, prelude::BASE64_STANDARD};
@@ -172,6 +168,14 @@ impl Protocol for Webdav<FsResource> {
     ) -> Result<MultiProtocol, ProtocolError> {
         let mut protocol_properties =
             get_webdav_properties(new_share).ok_or(ProtocolError::NotSupported)?;
+
+        protocol_properties.requirements.iter().all(|requirement| {
+            match requirement {
+                ocm_types::share::ProtocolRequirements::MustUseMfa => false,
+                ocm_types::share::ProtocolRequirements::MustExchangeToken => false,
+                _ => false
+            }
+        }).not().then_some(ProtocolError::UnsupportedRequirement);
 
         protocol_properties.uri = if protocol_properties
             .uri

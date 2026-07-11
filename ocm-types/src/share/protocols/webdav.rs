@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use super::AccessType;
 use super::default_access_types;
+use super::ProtocolRequirements;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,15 +24,13 @@ pub struct WebDavProperties {
         default = "default_access_types"
     )]
     pub access_types: Vec<AccessType>,
-    /// An URI to access the remote resource. The URI SHOULD be
-    /// relative,
+    /// A URI to access the Remote Resource.  The URI MAY be relative,
     /// such as a key or a UUID, in which case the prefix exposed by the
-    /// `/.well-known/ocm` endpoint MUST be used to access the resource,
-    /// or it MAY be absolute, including a hostname. The latter is NOT
-    /// recommended because of security concerns.
-    /// In all cases, for a `folder` resource, the composed URI acts
-    /// as the root path, such that other files located within SHOULD
-    /// be accessible by appending their relative path to that URI.
+    /// `/.well-known/ocm` endpoint MUST be used to access the Resource,
+    /// or it MAY be absolute, including a hostname.  In all cases, for a
+    /// `folder` Resource, the composed URI acts as the root path, such
+    /// that other files located within it MUST be accessible by
+    /// appending their relative path to that URI.
     pub uri: String,
     /// An optional secret to be used to access the resource, such
     /// as
@@ -54,23 +53,7 @@ pub struct WebDavProperties {
     /// present it MUST NOT be empty. A recipient provider MUST reject
     /// a share whose requirements it does not understand.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    pub requirements: Vec<WebDavRequirements>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum WebDavRequirements {
-    /// `must-use-mfa` requires the user accessing the resource to be
-    /// MFA-authenticated. This requirement MAY be used if the
-    /// recipient provider exposes the `enforce-mfa` capability.
-    MustUseMfa,
-    /// `must-exchange-token` requires the recipient to exchange the given
-    /// `refreshToken` via a signed HTTPS request to tokenEndPoint at the Sending
-    /// Server, in order to get a short-lived token to be used for
-    /// subsequent access. This requirement MAY be used if the
-    /// recipient provider exposes the [`exchange-token`
-    /// capability](crate::discovery::Capability::ExchangeToken).
-    MustExchangeToken,
+    pub requirements: Vec<ProtocolRequirements>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

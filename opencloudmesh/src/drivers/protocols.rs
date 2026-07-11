@@ -14,14 +14,13 @@ use ocm_types::{
 };
 use serde::Deserialize;
 use serde::Serialize;
-use serde_json::json;
 use serde_json::Value;
+use serde_json::json;
 
 use super::shares::ProviderId;
 
 /// This trait represents protocols which can be used for data transfer between OCM Servers.
 pub trait Protocol: Send + Sync + 'static {
-
     /// Share a resource using this protocol.
     ///
     /// Returns the necessary metadata to access the shared resource at the Sending Server,
@@ -163,6 +162,8 @@ pub enum ProtocolError {
     /// Protocol not supported for this share
     NotSupported,
     InvalidProtocolProperties(String),
+    /// The ReceivingServer is not able to fullfill a share requirement.
+    UnsupportedRequirement,
 }
 
 impl From<ProtocolError> for Error {
@@ -181,6 +182,11 @@ impl From<ProtocolError> for Error {
                     name: None,
                     message: Some(e),
                 }],
+            },
+            ProtocolError::UnsupportedRequirement => Error {
+                message: "SHARE_REQUIREMENT_UNSUPPORTED".to_string(),
+                validation_errors: vec![], // TODO provide details on which requirements
+                                           // are not supported
             },
         }
     }

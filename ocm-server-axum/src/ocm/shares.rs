@@ -84,7 +84,7 @@ pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, 
         &fqdn,
         new_share,
         if state.require_signature {
-            vec![Criterium::HttpRequestSignatures]
+            vec![Criterium::MustUseHttpSig]
         } else {
             vec![]
         },

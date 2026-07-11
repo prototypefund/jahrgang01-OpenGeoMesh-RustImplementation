@@ -142,7 +142,7 @@ mod tests {
                     &self.users,
                     "test-receiver.example.org",
                     serde_json::from_value(body).unwrap(),
-                    vec![Criterium::HttpRequestSignatures],
+                    vec![Criterium::MustUseHttpSig],
                     &vec![Box::new(TestProtocol::new(
                         Uri::from_str("/something").unwrap(),
                     ))],

@@ -8,7 +8,7 @@ use http::{
 };
 use ocm_types::{
     common::OcmAddress,
-    discovery::{Capability, Discovery},
+    discovery::{Capability, Criterium, Discovery},
     error::{Error, ValidationError},
     share::{NewShare, Protocol, ShareCreationResponse},
 };
@@ -74,6 +74,16 @@ pub async fn send_share(
         Err(SendShareError::RecievingServerNotEnabled)?
     };
 
+    if receiving_server
+        .criteria
+        .as_ref()
+        .is_some_and(|criteria| criteria.contains(&Criterium::MustExchangeToken))
+    {
+        Err(SendShareError::UnfullfilledCriterium(
+            "TokenFlow is not supported".to_string(),
+        ))?
+    };
+
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
     // shares to "legacy webdav" shares if "protocol-object" is not supported bei the server.
     let protocol = try_convert_to_legacy_share(protocol, receiving_server)?;
@@ -136,6 +146,7 @@ pub enum SendShareError {
     InvalidOcmEndpoint(InvalidUri),
     RecievingServerNotEnabled,
     VersionCompatiblity(String),
+    UnfullfilledCriterium(String),
     RequestError(String),
     StoringShareFailed(ShareRepoError),
     InvalidShareWith(String),
@@ -152,6 +163,7 @@ impl SendShareError {
             SendShareError::InvalidShareWith(_) => StatusCode::NOT_ACCEPTABLE,
             SendShareError::InvalidSender() => StatusCode::NOT_ACCEPTABLE,
             SendShareError::InvalidOcmEndpoint(_) => StatusCode::NOT_ACCEPTABLE,
+            SendShareError::UnfullfilledCriterium(_) => StatusCode::BAD_GATEWAY,
         }
     }
 }
@@ -200,6 +212,16 @@ impl From<SendShareError> for ocm_types::error::Error {
                 message: "INVALID_OCM_ENDPOINT".to_string(),
                 validation_errors: vec![ValidationError {
                     name: Some("INVALID_OCM_ENDPOINT".to_string()),
+                    message: Some(e.to_string()),
+                }],
+            },
+            SendShareError::UnfullfilledCriterium(e) => Error {
+                message: "UNFULFILLED_CRITERIUM".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: Some(
+                        "This Server can't fullfill a criterium required by the ReceivingServer"
+                            .to_string(),
+                    ),
                     message: Some(e.to_string()),
                 }],
             },

@@ -88,7 +88,7 @@ pub async fn handler(
         end_point: format!("{scheme}://{fqdn}"),
         resource_types: state.resource_types,
         capabilities,
-        criteria: require_signature.then_some(vec![Criterium::HttpRequestSignatures]),
+        criteria: require_signature.then_some(vec![Criterium::MustUseHttpSig]),
         ..Default::default()
     };
     Json(discovery)

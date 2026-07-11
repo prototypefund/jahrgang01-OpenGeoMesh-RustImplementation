@@ -51,7 +51,7 @@ pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
     // check if
     // TODO check if receiver supports share type
 
-    if criteria.contains(&Criterium::HttpRequestSignatures) {
+    if criteria.contains(&Criterium::MustUseHttpSig) {
         match authenticated_sending_server {
             // the HTTP Signature is missing
             None => {
@@ -74,7 +74,6 @@ pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
     // TODO the Sending Server is not allowlisted
     // TODO the Sending Party is not trusted by the Receiving Party (e.g. no Invite was exchanged and/or the Sending Party's OCM Address does not appear in the Receiving Party's address book)
     // TODO the Receiving Server is unable to act as an API client for (any of) the protocol(s) listed for accessing the resource
-    // TODO an initial check shows that the resource cannot successfully accessed through (any of) the protocol(s) listed
     let protocols = normalize_protocols(&new_share, supported_protocols, sending_server_discovery)?;
 
     // check if the fqdn of the recipient matches the fqdn of this server
@@ -113,6 +112,8 @@ pub async fn receive_share<S: ReceivedShareRepo, U: UserRepo>(
     })
 }
 
+/// checks if any supported protocol allows to receive the new share and resolves access
+/// properties.
 fn normalize_protocols(
     new_share: &NewShare,
     supported_protocols: &Vec<Box<dyn crate::drivers::protocols::Protocol + 'static>>,

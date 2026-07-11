@@ -96,9 +96,9 @@ use serde_json::{Map, Value};
 /// use ocm_types::share::Protocol;
 /// use ocm_types::share::WebDavProperties;
 /// use ocm_types::share::WebDavPermissions;
-/// use ocm_types::share::WebDavRequirements;
+/// use ocm_types::share::ProtocolRequirements;
 /// use ocm_types::share::WebAppProperties;
-/// use ocm_types::share::WebAppViewMode;
+/// use ocm_types::share::WebAppPermissions;
 /// use ocm_types::share::SshProperties;
 /// use ocm_types::share::AccessType;
 /// use std::collections::HashMap;
@@ -117,13 +117,14 @@ use serde_json::{Map, Value};
 ///             WebDavPermissions::Write
 ///         ],
 ///         requirements: vec![
-///             WebDavRequirements::MustUseMfa
+///             ProtocolRequirements::MustUseMfa
 ///         ]
 ///     }),
 ///     webapp: Some(WebAppProperties{
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
-///         view_mode: WebAppViewMode::Read
+///         permissions: vec![WebAppPermissions::Read],
+///         ..Default::default()
 ///     }),
 ///     ssh: Some(SshProperties{
 ///         access_types: vec![AccessType::DataTx],
@@ -131,7 +132,7 @@ use serde_json::{Map, Value};
 ///     }),
 ///     additional_protocols: HashMap::from_iter(vec![
 ///         (
-///             "datatx".to_string(), 
+///             "datatx".to_string(),
 ///             json!({
 ///                 "srcUri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///                 "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
@@ -153,7 +154,7 @@ use serde_json::{Map, Value};
 ///     "webapp": {
 ///       "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///       "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
-///       "viewMode": "read"
+///       "permissions": ["read"]
 ///     },
 ///     "datatx": {
 ///      "srcUri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
@@ -174,9 +175,9 @@ use serde_json::{Map, Value};
 /// # use ocm_types::share::AccessType;
 /// # use ocm_types::share::WebDavProperties;
 /// # use ocm_types::share::WebDavPermissions;
-/// # use ocm_types::share::WebDavRequirements;
+/// # use ocm_types::share::ProtocolRequirements;
 /// # use ocm_types::share::WebAppProperties;
-/// # use ocm_types::share::WebAppViewMode;
+/// # use ocm_types::share::WebAppPermissions;
 /// # use std::collections::HashMap;
 /// # use serde_json::Value;
 /// # use serde_json::json;
@@ -193,18 +194,19 @@ use serde_json::{Map, Value};
 ///             WebDavPermissions::Write
 ///         ],
 ///         requirements: vec![
-///             WebDavRequirements::MustUseMfa,
-///             WebDavRequirements::MustExchangeToken
+///             ProtocolRequirements::MustUseMfa,
+///             ProtocolRequirements::MustExchangeToken
 ///         ]
 ///     }),
 ///     webapp: Some(WebAppProperties{
 ///         uri: "7c084226-d9a1-11e6-bf26-cec0c932ce01".to_string(),
 ///         shared_secret: Some("hfiuhworzwnur98d3wjiwhr".to_string()),
-///         view_mode: WebAppViewMode::Read
+///         permissions: vec![WebAppPermissions::Read],
+///         ..Default::default()
 ///     }),
 ///     additional_protocols: HashMap::from_iter(vec![
 ///         (
-///             "datatx".to_string(), 
+///             "datatx".to_string(),
 ///             json!({
 ///                 "srcUri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///                 "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
@@ -226,7 +228,7 @@ use serde_json::{Map, Value};
 ///     "webapp": {
 ///       "uri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
 ///       "sharedSecret": "hfiuhworzwnur98d3wjiwhr",
-///       "viewMode": "read"
+///       "permissions": ["read"]
 ///     },
 ///     "datatx": {
 ///      "srcUri": "7c084226-d9a1-11e6-bf26-cec0c932ce01",
@@ -236,17 +238,6 @@ use serde_json::{Map, Value};
 /// }"#).unwrap();
 /// assert_eq!(json!(webdav_refresh_token), json);
 /// ```
-// example:
-//   multipleProtocols:
-//     name: multi
-//     webapp:
-//       uri: 7c084226-d9a1-11e6-bf26-cec0c932ce01
-//       sharedSecret: hfiuhworzwnur98d3wjiwhr
-//       viewMode: read
-//     datatx:
-//       srcUri: 7c084226-d9a1-11e6-bf26-cec0c932ce01
-//       sharedSecret: hfiuhworzwnur98d3wjiwhr
-//       size: 100000
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Protocol {
@@ -299,4 +290,26 @@ pub enum AccessType {
 
 fn default_access_types() -> Vec<AccessType> {
     vec![AccessType::Remote]
+}
+
+/// A list of requirements that the recipient provider MUST
+/// fulfill
+/// to access the resource. Requirements are optional, but if it is
+/// present it MUST NOT be empty. A recipient provider MUST reject
+/// a share whose requirements it does not understand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum ProtocolRequirements {
+    /// `must-use-mfa` requires the user accessing the resource to be
+    /// MFA-authenticated. This requirement MAY be used if the
+    /// recipient provider exposes the `enforce-mfa` capability.
+    MustUseMfa,
+    /// `must-exchange-token` requires the recipient to exchange the given
+    /// `refreshToken` via a signed HTTPS request to tokenEndPoint at the Sending
+    /// Server, in order to get a short-lived token to be used for
+    /// subsequent access. This requirement MAY be used if the
+    /// recipient provider exposes the [`exchange-token`
+    /// capability](crate::discovery::Capability::ExchangeToken).
+    MustExchangeToken,
 }
