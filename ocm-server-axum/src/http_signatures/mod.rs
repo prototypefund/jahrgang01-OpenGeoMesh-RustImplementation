@@ -89,7 +89,7 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 
     // set signature with custom signature name
-    req.set_message_signature(&signature_params, key, None)
+    req.set_message_signature(&signature_params, key, Some("ocm"))
         .await
         .unwrap();
 
@@ -122,7 +122,7 @@ pub async fn ocm_signature_validation_middleware(
             let request = Request::from_parts(parts.clone(), Full::new(bytes.clone()));
 
             // FIXME allow_http_fallback should be false by default!!
-            let key_id = match validated_ocm_http_signature(&request, true).await {
+            let key_id = match validate_ocm_http_signature(&request, true).await {
                 Ok(key_id) => key_id,
                 Err(e) => return e,
             };
@@ -139,7 +139,7 @@ pub async fn ocm_signature_validation_middleware(
     }
 }
 
-async fn validated_ocm_http_signature<B>(
+async fn validate_ocm_http_signature<B>(
     req: &Request<B>,
     allow_http_fallback: bool,
 ) -> Result<String, Response<axum::body::Body>>
@@ -153,27 +153,30 @@ where
             // check if there is at least one signature for which the public key can be resolved
             // using OCM discovery and where the signature is valid
             for signature in signatures {
-                let (_algorithm_name, key_id) = signature.1;
-                let key_id = key_id.unwrap();
+                if signature.0 == "ocm" {
+                    let (_algorithm_name, key_id) = signature.1;
+                    let key_id = key_id.unwrap();
 
-                let public_key =
-                    match key_resolver::try_discover_public_key(&key_id, allow_http_fallback).await
-                    {
-                        Ok(pk) => pk,
-                        Err(e) => {
-                            last_error = e;
-                            continue;
-                        }
-                    };
+                    let public_key =
+                        match key_resolver::try_discover_public_key(&key_id, allow_http_fallback)
+                            .await
+                        {
+                            Ok(pk) => pk,
+                            Err(e) => {
+                                last_error = e;
+                                continue;
+                            }
+                        };
 
-                let res = receiver(req, &public_key, &key_id)
-                    .await
-                    .map_err(hypersig_error_to_response);
+                    let res = receiver(req, &public_key, &key_id)
+                        .await
+                        .map_err(hypersig_error_to_response);
 
-                if res.is_ok() {
-                    return Ok(key_id);
-                } else {
-                    last_error = res.into_response();
+                    if res.is_ok() {
+                        return Ok(key_id);
+                    } else {
+                        last_error = res.into_response();
+                    }
                 }
             }
             Err(last_error)
