@@ -5,13 +5,19 @@
 use std::{collections::HashMap, sync::Arc};
 
 use axum::Router;
+use http::Uri;
 use ocm_types::common::ShareType;
 use opencloudmesh::{
     common::HttpClient,
     drivers::protocols::Protocol,
-    drivers::{resources::ResourceRepo, shares::{ReceivedShareRepo, SentShareRepo}, users::UserRepo},
+    drivers::{
+        resources::ResourceRepo,
+        shares::{ReceivedShareRepo, SentShareRepo},
+        users::UserRepo,
+    },
 };
 
+use crate::http_signatures::validation_layer::OcmSignatureValidationLayer;
 
 /// Provide properties and capabilities offered by an OCM server.
 pub mod discovery;
@@ -50,20 +56,26 @@ pub async fn setup_ocm_router<
             )
             .await,
         )
-        .merge(shares::receiving_server(
-            client,
-            received_shares.clone(),
-            users.clone(),
-            require_signature,
-            supported_protocols.clone(),
-        ))
-        .merge(notifications::notifications(
-            sent_shares.clone(),
-            received_shares.clone(),
-            require_signature,
-        ))
+        .merge(
+            shares::receiving_server(
+                client,
+                received_shares.clone(),
+                users.clone(),
+                require_signature,
+                supported_protocols.clone(),
+            )
+            .layer(OcmSignatureValidationLayer(Arc::new(
+                Uri::try_from("http://localhost:3000").unwrap(),
+            ))),
+        )
+        .merge(
+            notifications::notifications(sent_shares.clone(), received_shares.clone()).layer(
+                OcmSignatureValidationLayer(Arc::new(
+                    Uri::try_from("http://localhost:3000").unwrap(),
+                )),
+            ),
+        )
 }
-
 
 fn provided_resources_and_protocols(
     resource_repo: &impl ResourceRepo,
@@ -75,10 +87,7 @@ fn provided_resources_and_protocols(
         .map(|resource_type| {
             // FIXME filter for protocols supporting given resource
             let protocols = supported_protocols.iter().flat_map(|protocol| {
-                [
-                    protocol.access_properties(),
-                    protocol.receive_preferences()
-                ]
+                [protocol.access_properties(), protocol.receive_preferences()]
             });
 
             ocm_types::discovery::Resource {
@@ -89,4 +98,3 @@ fn provided_resources_and_protocols(
         })
         .collect()
 }
-

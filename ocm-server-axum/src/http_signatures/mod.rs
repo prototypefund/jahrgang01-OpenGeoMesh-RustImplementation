@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+
 use axum::body::Bytes;
 use axum::middleware::Next;
 use axum::response::IntoResponse;
@@ -15,6 +16,7 @@ use http_body_util::BodyExt;
 use http_body_util::Full;
 use httpsig_hyper::ContentDigest;
 use httpsig_hyper::ContentDigestType;
+use httpsig_hyper::HyperSigError;
 use httpsig_hyper::HyperSigResult;
 use httpsig_hyper::MessageSignature;
 use httpsig_hyper::MessageSignatureReq;
@@ -23,13 +25,14 @@ use ocm_types::share::SendingServer;
 
 pub(crate) mod key_provider;
 mod key_resolver;
+pub mod validation_layer;
 
 const COVERED_COMPONENTS: &[&str] = &[
-    "@request-target",
-    "content-length",
-    "date",
-    "digest",
-    "host",
+    "@method", 
+    "@target-uri", 
+    "content-digest", 
+    "content-length", 
+    "date" 
 ];
 
 /// Adds a http-signature to the given request.
@@ -68,7 +71,7 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
         .map_err(|_| ())
         .unwrap();
     parts.headers.insert(
-        "digest",
+        "content-digest",
         HeaderValue::from_str(&format!("{cd_type}=:{digest}:"))
             .expect("Failed to add message digest as Header. This should never happen"),
     );
@@ -80,14 +83,16 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
         HeaderValue::from_str(parts.uri.authority().map(|a| a.as_str()).unwrap_or(""))
             .expect("Failed to add host as header. This should never happen"),
     );
+
     let now = time_format::now().expect("Failed to get time");
     parts
         .headers
         .entry(DATE)
         .or_insert(HeaderValue::from_str(&time_format::format_iso8601_utc(now).unwrap()).unwrap());
-    // FIXME make sure date header is set
+    dbg!(&parts);
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 
+    dbg!(&req);
     // set signature with custom signature name
     req.set_message_signature(&signature_params, key, Some("ocm"))
         .await
@@ -99,20 +104,16 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
         *sig_value = format!("{sig}=:{value}:").try_into().unwrap();
     };
 
-    // TODO validate outgoing signatures?
-    // let public_key = key.clone().public_key();
-    // req.verify_message_signature(&public_key, Some(key_id))
-    //     .await
-    //     .expect("Invalid signature generated!");
-
     req
 }
 
-pub async fn ocm_signature_validation_middleware(
+async fn ocm_signature_validation_middleware(
     request: Request<axum::body::Body>,
     next: Next,
 ) -> Response<axum::body::Body> {
     let (parts, body) = request.into_parts();
+    dbg!(&parts);
+    dbg!(&body);
 
     let try_body_bytes = body.collect().await;
     match try_body_bytes {
@@ -150,16 +151,22 @@ where
         Ok(signatures) => {
             let mut last_error =
                 (StatusCode::UNAUTHORIZED, "No valid signature found").into_response();
+            let mut signature_found = false;
+            let mut valid_key_id = None;
             // check if there is at least one signature for which the public key can be resolved
             // using OCM discovery and where the signature is valid
             for signature in signatures {
                 if signature.0 == "ocm" {
-                    let (_algorithm_name, key_id) = signature.1;
-                    let key_id = key_id.unwrap();
+                    if !signature_found {
+                        signature_found = true;
+                        let (_algorithm_name, key_id) = signature.1;
+                        let key_id = key_id.unwrap();
 
-                    let public_key =
-                        match key_resolver::try_discover_public_key(&key_id, allow_http_fallback)
-                            .await
+                        let public_key = match key_resolver::try_discover_public_key(
+                            &key_id,
+                            allow_http_fallback,
+                        )
+                        .await
                         {
                             Ok(pk) => pk,
                             Err(e) => {
@@ -168,18 +175,28 @@ where
                             }
                         };
 
-                    let res = receiver(req, &public_key, &key_id)
-                        .await
-                        .map_err(hypersig_error_to_response);
+                        let res = receiver(req, &public_key, &key_id)
+                            .await
+                            .map_err(hypersig_error_to_response);
 
-                    if res.is_ok() {
-                        return Ok(key_id);
+                        if res.is_ok() {
+                            valid_key_id = Some(key_id);
+                        } else {
+                            last_error = res.into_response();
+                        }
                     } else {
-                        last_error = res.into_response();
+                        valid_key_id = None;
+                        last_error = hypersig_error_to_response(HyperSigError::InvalidSignature(
+                            "Duplicated 'ocm' signature".to_string(),
+                        ));
                     }
                 }
             }
-            Err(last_error)
+            if let Some(valid_key_id1) = valid_key_id {
+                Ok(valid_key_id1)
+            } else {
+                Err(last_error)
+            }
         }
         Err(e) => Err(hypersig_error_to_response(e)),
     }
@@ -194,15 +211,23 @@ async fn receiver<B>(
 where
     B: http_body::Body + Send + Sync,
 {
-    let components = req.get_signature_params()?;
-    COVERED_COMPONENTS
-        .iter()
-        .all(|&component| components.contains_key(component));
+    dbg!(&req.uri());
+    let signature_params = req.get_signature_params()?;
+    dbg!(&signature_params);
+    dbg!(&req.headers());
+    let components = signature_params.get("ocm").unwrap();
+    // if !COVERED_COMPONENTS
+    //     .iter()
+    //     .all(|&component| components.covered_components.contains(component))
+    // {
+    //     return Err(HyperSigError::InvalidSignature(
+    //         "Not all required signature components covered!".to_string(),
+    //     ));
+    // }
 
-    Ok(req
-        .verify_message_signature(public_key, Some(key_id))
-        .await
-        .unwrap())
+    dbg!(&key_id);
+    dbg!(&public_key);
+    req.verify_message_signature(public_key, Some(key_id)).await
 }
 
 fn hypersig_error_to_response(e: httpsig_hyper::HyperSigError) -> Response<axum::body::Body> {

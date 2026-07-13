@@ -22,10 +22,7 @@ impl ReqwestClient {
         let client = Client::builder().https_only(!allow_http).build().unwrap();
 
         let secret_key = if key_id.is_some() {
-            #[cfg(not(feature = "nextcloud-hacks"))]
             let algorithm = AlgorithmName::Ed25519;
-            #[cfg(feature = "nextcloud-hacks")]
-            let algorithm = AlgorithmName::Rsa;
             let signing_key = get_or_create_secret_key(&algorithm)
                 .await
                 .expect("Failed to get or create a secret while http signatures are enabled!");

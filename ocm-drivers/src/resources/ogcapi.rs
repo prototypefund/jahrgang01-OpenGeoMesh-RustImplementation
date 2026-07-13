@@ -59,7 +59,7 @@ impl<C: HttpClient + std::fmt::Debug + Clone + Send + Sync> ResourceRepo for Ogc
                         #[cfg(feature = "tracing")]
                         tracing::trace!("Collection json: {}", c)
                     })
-                    .and_then(|c| dbg!(serde_json::from_value(c.to_owned())).ok())
+                    .and_then(|c| serde_json::from_value(c.to_owned()).ok())
                     .ok_or(ResourceError::NotFound)?;
                 let mut uri =
                     collection

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use axum::{
-    Extension, Json, Router, extract::State, middleware::from_fn, response::IntoResponse,
+    Extension, Json, Router, extract::State, response::IntoResponse,
     routing::post,
 };
 use http::StatusCode;
@@ -16,12 +16,10 @@ use ocm_types::{
 use opencloudmesh::{
     common::HttpClient,
     discovery::discover,
-    drivers::{shares::ReceivedShareRepo, users::UserRepo, protocols::Protocol},
+    drivers::{protocols::Protocol, shares::ReceivedShareRepo, users::UserRepo},
     share::{ReceiveShareError, SHARE_ENDPOINT, receive_share},
 };
 use tower_allowed_hosts::Host;
-
-use crate::http_signatures::ocm_signature_validation_middleware;
 
 #[derive(Clone)]
 pub struct AppState<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U: UserRepo> {
@@ -50,13 +48,9 @@ pub fn receiving_server<
         require_signature,
         supported_protocols,
     };
-    let router = Router::new().route(SHARE_ENDPOINT, post(handler));
-    if require_signature {
-        router.layer(from_fn(ocm_signature_validation_middleware))
-    } else {
-        router
-    }
-    .with_state(state)
+    Router::new()
+        .route(SHARE_ENDPOINT, post(handler))
+        .with_state(state)
 }
 
 pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U: UserRepo>(
@@ -67,16 +61,14 @@ pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, 
 ) -> Result<(StatusCode, Json<ShareCreationResponse>), impl IntoResponse> {
     let uri = new_share.sending_server().as_ref().parse().unwrap();
 
-    let discovery = discover(&state.client, &uri)
-        .await
-        .map_err(|_| {
-            (
-                StatusCode::BAD_GATEWAY,
-                Json(ReceiveShareError::InvalidSender(
-                    "Failed to discover SendingServer".to_string(),
-                )),
-            )
-        })?;
+    let discovery = discover(&state.client, &uri).await.map_err(|_| {
+        (
+            StatusCode::BAD_GATEWAY,
+            Json(ReceiveShareError::InvalidSender(
+                "Failed to discover SendingServer".to_string(),
+            )),
+        )
+    })?;
 
     let res = receive_share(
         &state.shares,

@@ -2,15 +2,14 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-use axum::{Extension, Json, Router, extract::State, middleware::from_fn, routing::post};
+use axum::{Extension, Json, Router, extract::State, routing::post};
 use http::StatusCode;
 use ocm_types::{error::Error, notification::NewNotification, share::SendingServer};
 use opencloudmesh::{
-    drivers::shares::{SentShareRepo, ReceivedShareRepo},
-    notifications::{receive_notification, NOTIFICATION_ENDPOINT},
+    drivers::shares::{ReceivedShareRepo, SentShareRepo},
+    notifications::{NOTIFICATION_ENDPOINT, receive_notification},
 };
 
-use crate::http_signatures::ocm_signature_validation_middleware;
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
@@ -23,20 +22,12 @@ pub struct AppState<S: ReceivedShareRepo, SS: SentShareRepo> {
 pub fn notifications<S: ReceivedShareRepo + 'static, SS: SentShareRepo + 'static>(
     sent_shares: SS,
     received_shares: S,
-    require_http_signatures: bool,
 ) -> Router {
     let state = AppState {
         sent_shares,
         received_shares,
     };
     let router = Router::new().route(NOTIFICATION_ENDPOINT, post(handler));
-
-    let router = if require_http_signatures {
-        router.layer(from_fn(ocm_signature_validation_middleware))
-    } else {
-        // FIXME
-        router.layer(Extension(SendingServer::from("http://localhost:8080")))
-    };
 
     router.with_state(state)
 }
