@@ -2,18 +2,14 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-
 use axum::body::Bytes;
-use axum::middleware::Next;
 use axum::response::IntoResponse;
 use http::HeaderValue;
 use http::Request;
 use http::Response;
 use http::StatusCode;
-use http::Uri;
 use http::header::DATE;
-use http_body_util::BodyExt;
-use http_body_util::Full;
+use httpsig_hyper::prelude::message_component::HttpMessageComponentId;
 use httpsig_hyper::ContentDigest;
 use httpsig_hyper::ContentDigestType;
 use httpsig_hyper::HyperSigError;
@@ -21,18 +17,17 @@ use httpsig_hyper::HyperSigResult;
 use httpsig_hyper::MessageSignature;
 use httpsig_hyper::MessageSignatureReq;
 use httpsig_hyper::prelude::*;
-use ocm_types::share::SendingServer;
 
 pub(crate) mod key_provider;
 mod key_resolver;
 pub mod validation_layer;
 
 const COVERED_COMPONENTS: &[&str] = &[
-    "@method", 
-    "@target-uri", 
-    "content-digest", 
-    "content-length", 
-    "date" 
+    "@method",
+    "@target-uri",
+    "content-digest",
+    "content-length",
+    "date",
 ];
 
 /// Adds a http-signature to the given request.
@@ -89,10 +84,8 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
         .headers
         .entry(DATE)
         .or_insert(HeaderValue::from_str(&time_format::format_iso8601_utc(now).unwrap()).unwrap());
-    dbg!(&parts);
     let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
 
-    dbg!(&req);
     // set signature with custom signature name
     req.set_message_signature(&signature_params, key, Some("ocm"))
         .await
@@ -105,39 +98,6 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
     };
 
     req
-}
-
-async fn ocm_signature_validation_middleware(
-    request: Request<axum::body::Body>,
-    next: Next,
-) -> Response<axum::body::Body> {
-    let (parts, body) = request.into_parts();
-    dbg!(&parts);
-    dbg!(&body);
-
-    let try_body_bytes = body.collect().await;
-    match try_body_bytes {
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-        Ok(body_bytes) => {
-            let bytes = body_bytes.to_bytes();
-            let request = Request::from_parts(parts.clone(), Full::new(bytes.clone()));
-
-            // FIXME allow_http_fallback should be false by default!!
-            let key_id = match validate_ocm_http_signature(&request, true).await {
-                Ok(key_id) => key_id,
-                Err(e) => return e,
-            };
-            // Unwraps are safe here as we already know the key_id was sucessfully used for
-            // discovery
-            let sending_server =
-                SendingServer::from(Uri::try_from(key_id).unwrap().authority().unwrap().as_str());
-
-            let mut request = Request::from_parts(parts, axum::body::Body::from(bytes));
-            request.extensions_mut().insert(sending_server);
-
-            next.run(request).await
-        }
-    }
 }
 
 async fn validate_ocm_http_signature<B>(
@@ -211,22 +171,17 @@ async fn receiver<B>(
 where
     B: http_body::Body + Send + Sync,
 {
-    dbg!(&req.uri());
     let signature_params = req.get_signature_params()?;
-    dbg!(&signature_params);
-    dbg!(&req.headers());
-    let components = signature_params.get("ocm").unwrap();
-    // if !COVERED_COMPONENTS
-    //     .iter()
-    //     .all(|&component| components.covered_components.contains(component))
-    // {
-    //     return Err(HyperSigError::InvalidSignature(
-    //         "Not all required signature components covered!".to_string(),
-    //     ));
-    // }
+    let signature_params_ocm = signature_params.get("ocm").unwrap();
+    if !COVERED_COMPONENTS
+        .iter()
+        .all(|&component| signature_params_ocm.covered_components.contains(&HttpMessageComponentId::try_from(component).unwrap()))
+    {
+        return Err(HyperSigError::InvalidSignature(
+            "Not all required signature components covered!".to_string(),
+        ));
+    }
 
-    dbg!(&key_id);
-    dbg!(&public_key);
     req.verify_message_signature(public_key, Some(key_id)).await
 }
 

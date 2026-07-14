@@ -1,13 +1,17 @@
 use std::{
-    pin::Pin, sync::Arc, task::{Context, Poll}
+    pin::Pin,
+    str::FromStr,
+    sync::Arc,
+    task::{Context, Poll},
 };
 
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     response::{IntoResponse, Response},
 };
 use http::{Request, StatusCode, Uri};
 use http_body_util::{BodyExt, Full};
+use httpsig_hyper::{ContentDigest, ContentDigestType};
 use ocm_types::share::SendingServer;
 use tower::{Layer, Service};
 
@@ -20,7 +24,10 @@ impl<S> Layer<S> for OcmSignatureValidationLayer {
     type Service = OcmSignatureValidationService<S>;
 
     fn layer(&self, inner: S) -> Self::Service {
-        OcmSignatureValidationService { server_uri: self.0.clone(), inner }
+        OcmSignatureValidationService {
+            server_uri: self.0.clone(),
+            inner,
+        }
     }
 }
 
@@ -63,7 +70,45 @@ where
             uri_parts.path_and_query = parts.uri.path_and_query().cloned();
             modified_parts.uri = uri_parts.try_into().unwrap();
 
-            // Build request used only for signature validation.
+            let (digest_type, digest) = match parts
+                .headers
+                .get("content-digest")
+                .and_then(|digest_header| digest_header.to_str().ok())
+                .and_then(|digest_header_str| digest_header_str.split_once("="))
+            {
+                Some((t, d)) => (t, d),
+                None => {
+                    return Ok((
+                        StatusCode::UNAUTHORIZED,
+                        "Missing Content-Digest header".to_string(),
+                    )
+                        .into_response());
+                }
+            };
+
+            let content_digest_type = match ContentDigestType::from_str(digest_type) {
+                Ok(d) => d,
+                Err(_) => {
+                    return Ok((
+                        StatusCode::UNAUTHORIZED,
+                        format!("Unsupported Content-Digest Type: '{digest_type}'"),
+                    )
+                        .into_response());
+                }
+            };
+
+            let full_body = Full::new(body_bytes.clone());
+
+            let (body_bytes, reconstructed_digest): (Bytes, String) = full_body
+                .into_bytes_with_digest(&content_digest_type)
+                .await
+                .map_err(|_| ())
+                .unwrap();
+
+            if digest.trim_matches(':') != reconstructed_digest {
+                return Ok((StatusCode::UNAUTHORIZED, "Invalid digest".to_string()).into_response());
+            };
+
             let validation_request =
                 Request::from_parts(modified_parts, Full::new(body_bytes.clone()));
 
