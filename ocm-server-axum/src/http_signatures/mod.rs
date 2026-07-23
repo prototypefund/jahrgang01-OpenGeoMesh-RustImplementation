@@ -15,6 +15,7 @@ pub(crate) mod key_provider;
 mod key_resolver;
 pub mod validation_layer;
 
+// TODO: const convert to HttpMessageComponentId when language feature is stabilized
 const COVERED_COMPONENTS: &[&str] = &[
     "@method",
     "@target-uri",
@@ -31,11 +32,16 @@ const COVERED_COMPONENTS: &[&str] = &[
 ///
 /// Note: Signed requests prove the identity of the sender but do not
 /// encrypt nor affect its payload.
-pub async fn with_http_signature<S: SigningKey + Send + Sync>(
-    req: Request<reqwest::Body>,
+pub async fn with_http_signature<S, B>(
+    req: Request<B>,
     key_id: &str,
     key: &S,
-) -> Request<reqwest::Body> {
+) -> Request<B>
+where
+    S: SigningKey + Send + Sync,
+    B: http_body::Body + Send + Sync + From<Bytes>,
+    <B as http_body::Body>::Data: Send
+{
     // build signature params that indicates objects to be signed
     let covered_components = COVERED_COMPONENTS
         .iter()
@@ -77,7 +83,7 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
         .headers
         .entry(DATE)
         .or_insert(HeaderValue::from_str(&time_format::format_iso8601_utc(now).unwrap()).unwrap());
-    let mut req = Request::from_parts(parts, reqwest::Body::from(body_bytes));
+    let mut req = Request::from_parts(parts, body_bytes.into());
 
     // set signature with custom signature name
     req.set_message_signature(&signature_params, key, Some("ocm"))
@@ -92,4 +98,3 @@ pub async fn with_http_signature<S: SigningKey + Send + Sync>(
 
     req
 }
-
