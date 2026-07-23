@@ -22,27 +22,42 @@ use httpsig_hyper::{
     prelude::{HttpSigError, PublicKey},
 };
 use ocm_types::share::SendingServer;
+use opencloudmesh::common::HttpClient;
 use tower::{Layer, Service};
 
 use super::{COVERED_COMPONENTS, key_resolver};
 
 #[derive(Clone)]
-pub struct OcmSignatureValidationLayer(pub Arc<Scheme>);
+pub struct OcmSignatureValidationLayer<C: HttpClient> {
+    scheme: Arc<Scheme>,
+    http_client: C,
+}
 
-impl<S> Layer<S> for OcmSignatureValidationLayer {
-    type Service = OcmSignatureValidationService<S>;
+impl<C: HttpClient> OcmSignatureValidationLayer<C> {
+    pub fn new(scheme: Arc<Scheme>, http_client: C) -> Self {
+        Self {
+            scheme,
+            http_client,
+        }
+    }
+}
+
+impl<S, C: HttpClient + Clone> Layer<S> for OcmSignatureValidationLayer<C> {
+    type Service = OcmSignatureValidationService<S, C>;
 
     fn layer(&self, inner: S) -> Self::Service {
         OcmSignatureValidationService {
-            scheme: self.0.clone(),
+            scheme: self.scheme.clone(),
+            http_client: self.http_client.clone(),
             inner,
         }
     }
 }
 
 #[derive(Clone)]
-pub struct OcmSignatureValidationService<S> {
+pub struct OcmSignatureValidationService<S, C> {
     scheme: Arc<Scheme>,
+    http_client: C,
     inner: S,
 }
 
@@ -66,7 +81,8 @@ impl EffectiveUri for http::request::Parts {
     }
 }
 
-impl<S> Service<Request<Body>> for OcmSignatureValidationService<S>
+impl<S, C: HttpClient + Clone + Send + Sync + 'static> Service<Request<Body>>
+    for OcmSignatureValidationService<S, C>
 where
     S: Service<Request<Body>, Response = Response> + Clone + Send + 'static,
     S::Future: Send + 'static,
@@ -83,6 +99,7 @@ where
     fn call(&mut self, request: Request<Body>) -> Self::Future {
         let mut inner = self.inner.clone();
         let scheme = (*self.scheme).clone();
+        let http_client = self.http_client.clone();
 
         Box::pin(async move {
             let (parts, body) = request.into_parts();
@@ -105,7 +122,8 @@ where
                 Request::from_parts(modified_parts, Full::new(body_bytes.clone()));
 
             // FIXME: allow_http_fallback should default to false.
-            let key_id = match validate_ocm_http_signature(&validation_request, true).await {
+            let key_id = match validate_ocm_http_signature(&validation_request, &http_client).await
+            {
                 Ok(key_id) => key_id,
                 Err(response) => return Ok(response),
             };
@@ -167,7 +185,7 @@ async fn validate_digest_header(
 
 async fn validate_ocm_http_signature<B>(
     req: &Request<B>,
-    allow_http_fallback: bool,
+    http_client: &impl HttpClient,
 ) -> Result<String, Response<axum::body::Body>>
 where
     B: http_body::Body + Send + Sync,
@@ -187,18 +205,15 @@ where
                         let (_algorithm_name, key_id) = signature.1;
                         let key_id = key_id.unwrap();
 
-                        let public_key = match key_resolver::try_discover_public_key(
-                            &key_id,
-                            allow_http_fallback,
-                        )
-                        .await
-                        {
-                            Ok(pk) => pk,
-                            Err(e) => {
-                                last_error = e;
-                                continue;
-                            }
-                        };
+                        let public_key =
+                            match key_resolver::try_discover_public_key(&key_id, http_client).await
+                            {
+                                Ok(pk) => pk,
+                                Err(e) => {
+                                    last_error = e;
+                                    continue;
+                                }
+                            };
 
                         let res = receiver(req, &public_key, &key_id)
                             .await

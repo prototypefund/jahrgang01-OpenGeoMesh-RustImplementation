@@ -59,17 +59,17 @@ pub async fn setup_ocm_router<
         )
         .merge(
             shares::receiving_server(
-                client,
+                client.clone(),
                 received_shares.clone(),
                 users.clone(),
                 require_signature,
                 supported_protocols.clone(),
             )
-            .layer(OcmSignatureValidationLayer(http_scheme.clone())),
+            .layer(OcmSignatureValidationLayer::new(http_scheme.clone(), client.clone())),
         )
         .merge(
             notifications::notifications(sent_shares.clone(), received_shares.clone())
-                .layer(OcmSignatureValidationLayer(http_scheme)),
+                .layer(OcmSignatureValidationLayer::new(http_scheme, client)),
         ))
 }
 

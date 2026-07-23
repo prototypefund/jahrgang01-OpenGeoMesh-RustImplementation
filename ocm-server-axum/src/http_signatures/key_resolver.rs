@@ -19,24 +19,19 @@ use rsa::BoxedUint;
 
 use jsonwebtoken::jwk::JwkSet;
 
-use crate::http_client::ReqwestClient;
-
 use http::Uri;
 
 use http::Response;
 
 pub(crate) async fn try_discover_public_key(
     key_id: &str,
-    allow_http_fallback: bool,
+    client: &impl HttpClient,
 ) -> Result<PublicKey, Response<axum::body::Body>> {
     #[cfg(feature = "tracing")]
-    if allow_http_fallback {
+    if client.allow_http() {
         tracing::warn!("Discovering HTTP Signing Key with HTTP Fallback enabled!");
     }
     let fqdn = Uri::from_str(key_id).unwrap_or_else(|e| panic!("Invalid keyId '{key_id}' {e}"));
-
-    // TODO pass in http client
-    let client = ReqwestClient::new(None, allow_http_fallback).await;
 
     let jwks_uri = fqdn
         .authority()
@@ -48,7 +43,7 @@ pub(crate) async fn try_discover_public_key(
             tracing::debug!("JWKS: {response}");
             serde_json::from_str(&response).map_err(|e| e.to_string())
         });
-        let jwks = if allow_http_fallback && let Err(_) = jwks {
+        let jwks = if client.allow_http() && let Err(_) = jwks {
             let fallback_jwks_uri = fqdn
                 .authority()
                 .map(|authority| format!("http://{authority}/.well-known/jwks.json"))
