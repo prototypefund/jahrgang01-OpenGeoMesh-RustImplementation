@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, str::FromStr, sync::Arc};
 
 use axum::Router;
-use http::Uri;
+use http::uri::{InvalidUri, Scheme};
 use ocm_types::common::ShareType;
 use opencloudmesh::{
     common::HttpClient,
@@ -46,8 +46,9 @@ pub async fn setup_ocm_router<
     require_signature: bool,
     scheme: &'static str,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
-) -> Router {
-    Router::new()
+) -> Result<Router, InvalidUri> {
+    let http_scheme = Arc::new(Scheme::from_str(scheme)?);
+    Ok(Router::new()
         .merge(
             discovery::discovery(
                 scheme,
@@ -64,17 +65,12 @@ pub async fn setup_ocm_router<
                 require_signature,
                 supported_protocols.clone(),
             )
-            .layer(OcmSignatureValidationLayer(Arc::new(
-                Uri::try_from("http://localhost:3000").unwrap(),
-            ))),
+            .layer(OcmSignatureValidationLayer(http_scheme.clone())),
         )
         .merge(
-            notifications::notifications(sent_shares.clone(), received_shares.clone()).layer(
-                OcmSignatureValidationLayer(Arc::new(
-                    Uri::try_from("http://localhost:3000").unwrap(),
-                )),
-            ),
-        )
+            notifications::notifications(sent_shares.clone(), received_shares.clone())
+                .layer(OcmSignatureValidationLayer(http_scheme)),
+        ))
 }
 
 fn provided_resources_and_protocols(

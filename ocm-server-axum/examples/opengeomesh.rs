@@ -123,7 +123,7 @@ async fn main() {
         scheme,
         supported_protocols.clone(),
     )
-    .await;
+    .await.expect("Invalid OCM configuration");
 
     #[cfg(feature = "htpasswd-users")]
     let htpasswd_layer = HtpasswdLayer::new(htpasswd_path);

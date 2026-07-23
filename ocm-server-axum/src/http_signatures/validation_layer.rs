@@ -9,7 +9,11 @@ use axum::{
     body::{Body, Bytes},
     response::{IntoResponse, Response},
 };
-use http::{Request, StatusCode, Uri};
+use http::{
+    Request, StatusCode, Uri,
+    header::HOST,
+    uri::{Authority, Scheme},
+};
 use http_body_util::{BodyExt, Full};
 use httpsig_hyper::HyperSigResult;
 use httpsig_hyper::prelude::message_component::HttpMessageComponentId;
@@ -22,15 +26,15 @@ use tower::{Layer, Service};
 
 use super::{COVERED_COMPONENTS, key_resolver};
 
-#[derive(Clone, Default)]
-pub struct OcmSignatureValidationLayer(pub Arc<Uri>);
+#[derive(Clone)]
+pub struct OcmSignatureValidationLayer(pub Arc<Scheme>);
 
 impl<S> Layer<S> for OcmSignatureValidationLayer {
     type Service = OcmSignatureValidationService<S>;
 
     fn layer(&self, inner: S) -> Self::Service {
         OcmSignatureValidationService {
-            server_uri: self.0.clone(),
+            scheme: self.0.clone(),
             inner,
         }
     }
@@ -38,8 +42,28 @@ impl<S> Layer<S> for OcmSignatureValidationLayer {
 
 #[derive(Clone)]
 pub struct OcmSignatureValidationService<S> {
-    server_uri: Arc<Uri>,
+    scheme: Arc<Scheme>,
     inner: S,
+}
+
+trait EffectiveUri {
+    fn set_effective_uri(self, scheme: &Scheme) -> Self;
+}
+
+impl EffectiveUri for http::request::Parts {
+    fn set_effective_uri(mut self, scheme: &Scheme) -> Self {
+        if self.uri.host().is_none()
+            && let Some(host) = self.headers.get(HOST)
+        {
+            let mut parts = self.uri.into_parts();
+            parts.scheme = Some(parts.scheme.unwrap_or(scheme.clone()));
+            let host = host.to_str().ok();
+            parts.authority = host.and_then(|host| Authority::from_str(host).ok());
+            let effective_uri: Uri = parts.try_into().unwrap();
+            self.uri = effective_uri;
+        }
+        self
+    }
 }
 
 impl<S> Service<Request<Body>> for OcmSignatureValidationService<S>
@@ -58,7 +82,7 @@ where
 
     fn call(&mut self, request: Request<Body>) -> Self::Future {
         let mut inner = self.inner.clone();
-        let server_uri = (*self.server_uri).clone();
+        let scheme = (*self.scheme).clone();
 
         Box::pin(async move {
             let (parts, body) = request.into_parts();
@@ -70,10 +94,7 @@ where
                 }
             };
 
-            let mut modified_parts = parts.clone();
-            let mut uri_parts = server_uri.into_parts();
-            uri_parts.path_and_query = parts.uri.path_and_query().cloned();
-            modified_parts.uri = uri_parts.try_into().unwrap();
+            let modified_parts = parts.clone().set_effective_uri(&scheme);
 
             let body_bytes = match validate_digest_header(&parts, body_bytes).await {
                 Ok(value) => value,
