@@ -39,33 +39,38 @@ pub(crate) async fn try_discover_public_key(
         .map(|uri| Uri::from_str(&uri).expect("Failed to construct JWKS URI"));
 
     if let Some(jwks_uri) = jwks_uri {
-        let jwks: Result<JwkSet, String> = client.get(&jwks_uri).await.and_then(|response| {
-            tracing::debug!("JWKS: {response}");
-            serde_json::from_str(&response).map_err(|e| e.to_string())
-        });
-        let jwks = if client.allow_http() && let Err(_) = jwks {
+        let jwks: Result<JwkSet, String> = client
+            .get(&jwks_uri)
+            .await
+            .and_then(|response| serde_json::from_str(&response).map_err(|e| e.to_string()));
+        let jwks = if client.allow_http()
+            && let Err(_) = jwks
+        {
             let fallback_jwks_uri = fqdn
                 .authority()
                 .map(|authority| format!("http://{authority}/.well-known/jwks.json"))
                 .map(|uri| Uri::from_str(&uri).expect("Failed to construct JWKS URI"))
                 .unwrap();
 
-            client.get(&fallback_jwks_uri).await.and_then(|response| {
-                tracing::debug!("JWKS: {response}");
-                serde_json::from_str(&response).map_err(|e| e.to_string())
-            })
+            client
+                .get(&fallback_jwks_uri)
+                .await
+                .and_then(|response| serde_json::from_str(&response).map_err(|e| e.to_string()))
         } else {
             jwks
         };
         if let Ok(jwks) = jwks {
             let public_key = jwks.find(key_id).and_then(try_public_key_from_jwk);
             if let Some(public_key) = public_key {
+                #[cfg(feature = "tracing")]
                 tracing::debug!("Resolved public key '{key_id}' via {jwks_uri}");
                 return Ok(public_key);
             } else {
+                #[cfg(feature = "tracing")]
                 tracing::warn!("Failed to find key_id '{key_id}' in jwks '{jwks:?}'!");
             }
         } else {
+            #[cfg(feature = "tracing")]
             tracing::error!("Failed to parse jwks response!");
         };
     }

@@ -25,3 +25,7 @@ pub mod http_signatures;
 
 #[cfg(feature = "htpasswd-users")]
 pub mod auth;
+
+// Re-Export driver traits so users of this lib don't need to directly depend on the opencloudmesh crate
+// when implementing their own drivers
+pub use opencloudmesh::drivers;

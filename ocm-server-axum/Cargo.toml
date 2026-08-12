@@ -10,7 +10,7 @@ edition = "2024"
 [features]
 default = ["htpasswd-users", "tracing"]
 unix-users = ["ocm-drivers/unix-users"]
-htpasswd-users = ["ocm-drivers/htpasswd-users", "dep:htpasswd-verify", "dep:base64"]
+htpasswd-users = ["ocm-drivers/htpasswd-users", "dep:htpasswd-verify"]
 tracing = ["axum/tracing", "tower-http/trace", "dep:tracing", "dep:tracing-subscriber", "tower_allowed_hosts/tracing", "ocm-drivers/tracing"]
 nextcloud-hacks = ["ocm-drivers/nextcloud-hacks"]
 
@@ -27,7 +27,7 @@ opencloudmesh = { version = "0.2.1", path = "../opencloudmesh" }
 tower_allowed_hosts = { version = "0.9.0", default-features = false }
 # tracing
 htpasswd-verify = { version = "0.3.0", optional=true}
-base64 = { version = "0.22", optional=true}
+base64 = { version = "0.22" }
 tracing = { version = "0.1", optional=true}
 tracing-subscriber = { version = "0.3", features = ["env-filter"], optional=true }
 tower = { version = "0.5.2", features = ["util"] }
@@ -40,7 +40,6 @@ time-format = "1.2.1"
 uuid = { version = "1.18.0", features = ["v4"] }
 
 rustls = { version = "0.23.32", optional = true }
-envconfig = "0.11.0"
 jsonwebtoken = "10.3.0"
 rsa = { version = "0.10.0-rc.16" }
 rand = "0.10.0"
@@ -52,3 +51,4 @@ ogcapi-types = { version = "0.3.0", features = ["features"] }
 ogcapi-proxy = { version = "0.2.0"}
 hyper-rustls = { version = "0.27.7"}
 hyper-util = { version = "0.1.17"}
+envconfig = "0.11.0"
