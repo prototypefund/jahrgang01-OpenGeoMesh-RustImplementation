@@ -10,7 +10,7 @@ use std::{
 // TODO Groups
 
 #[derive(Debug, Clone, Default)]
-pub struct User{
+pub struct User {
     /// local identifier of this user.
     pub id: String,
     /// Display name of this user.
@@ -19,19 +19,7 @@ pub struct User{
 
 /// Provide access to users on this OCM Server which can send or recieve shares.
 pub trait UserRepo: Clone + Send + Sync {
-    fn insert(
-        &self,
-        user: User,
-    ) -> impl std::future::Future<Output = Result<Option<User>, UserRepoError>>
-    + std::marker::Send
-    + std::marker::Sized;
     fn get(
-        &self,
-        user_id: &str,
-    ) -> impl std::future::Future<Output = Result<User, UserRepoError>>
-    + std::marker::Send
-    + std::marker::Sized;
-    fn remove(
         &self,
         user_id: &str,
     ) -> impl std::future::Future<Output = Result<User, UserRepoError>>
@@ -58,31 +46,18 @@ pub struct InMemoryUserRepo {
     map: Arc<Mutex<HashMap<String, User>>>,
 }
 
+impl InMemoryUserRepo {
+    pub async fn insert(&self, user: User) -> Result<Option<User>, UserRepoError> {
+        Ok(self.map.lock().unwrap().insert(user.id.clone(), user))
+    }
+}
+
 impl UserRepo for InMemoryUserRepo {
-    async fn insert(&self, user: User) -> Result<Option<User>, UserRepoError> {
-        Ok(self
-            .map
-            .lock()
-            .unwrap()
-            .insert(user.id.clone(), user))
-    }
-
-    async fn get(
-        &self,
-        user_id: &str,
-    ) -> Result<User, UserRepoError> {
-        self
-            .map
+    async fn get(&self, user_id: &str) -> Result<User, UserRepoError> {
+        self.map
             .lock()?
-            .get(user_id).cloned()
-            .ok_or(UserRepoError::NotFound(user_id.to_string()))
-    }
-
-    async fn remove(&self, user_id: &str) -> Result<User, UserRepoError> {
-        self
-            .map
-            .lock()?
-            .remove(user_id)
+            .get(user_id)
+            .cloned()
             .ok_or(UserRepoError::NotFound(user_id.to_string()))
     }
 }

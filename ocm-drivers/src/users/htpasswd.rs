@@ -36,13 +36,6 @@ impl HtpasswdUserRepo {
 }
 
 impl UserRepo for HtpasswdUserRepo {
-    async fn insert(
-        &self,
-        _user: crate::users::User,
-    ) -> Result<Option<crate::users::User>, crate::users::UserRepoError> {
-        unimplemented!("HtpasswdUserRepo is readonly!")
-    }
-
     async fn get(&self, user_id: &str) -> Result<crate::users::User, crate::users::UserRepoError> {
         self.users
             .get(user_id)
@@ -51,12 +44,5 @@ impl UserRepo for HtpasswdUserRepo {
                 name: u.to_owned(),
             })
             .ok_or(UserRepoError::NotFound(user_id.to_string()))
-    }
-
-    async fn remove(
-        &self,
-        _user_id: &str,
-    ) -> Result<crate::users::User, crate::users::UserRepoError> {
-        unimplemented!("HtpasswdUserRepo is readonly!")
     }
 }
