@@ -4,7 +4,6 @@
 
 use http::StatusCode;
 use ocm_types::error::Error;
-use serde::Serialize;
 
 /// Represents a pool of shareable resources. 
 ///
@@ -19,7 +18,7 @@ pub trait ResourceRepo: Clone + std::fmt::Debug + Send + Sync {
     fn get_resource(
         &self,
         resource_id: &str,
-    ) -> impl Future<Output = Result<Self::Item, ResourceError>> + Send;
+    ) -> impl Future<Output = Result<Self::Item, ResourceError>>;
 
     /// Type of Resources available in this ResourceRepo.
     fn resource_types(&self) -> &'static [&'static str] {
@@ -29,7 +28,7 @@ pub trait ResourceRepo: Clone + std::fmt::Debug + Send + Sync {
 
 /// the piece of data or interaction to which access is being granted, including but not
 /// limited to: a file or folder, a video call, a contact, a printer queue, etc.
-pub trait Resource: Clone + std::fmt::Debug + Send + Sync + Serialize {
+pub trait Resource: Clone + std::fmt::Debug + Send + Sync {
     /// Identifier for this resource type.
     ///
     /// Examples: `file`, `folder`, `calendar`, ...

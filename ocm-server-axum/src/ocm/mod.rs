@@ -11,7 +11,6 @@ use opencloudmesh::{
     common::HttpClient,
     drivers::protocols::Protocol,
     drivers::{
-        resources::ResourceRepo,
         shares::{ReceivedShareRepo, SentShareRepo},
         users::UserRepo,
     },
@@ -36,13 +35,12 @@ pub async fn setup_ocm_router<
     S: ReceivedShareRepo + 'static,
     SS: SentShareRepo + 'static,
     U: UserRepo + 'static,
-    R: ResourceRepo + 'static,
 >(
     client: C,
     received_shares: S,
     sent_shares: SS,
     users: U,
-    resource_repo: R,
+    resource_types: &[&str],
     require_signature: bool,
     scheme: &'static str,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
@@ -53,7 +51,7 @@ pub async fn setup_ocm_router<
             discovery::discovery(
                 scheme,
                 require_signature,
-                provided_resources_and_protocols(&resource_repo, &supported_protocols),
+                provided_resources_and_protocols(resource_types, &supported_protocols),
             )
             .await,
         )
@@ -65,7 +63,10 @@ pub async fn setup_ocm_router<
                 require_signature,
                 supported_protocols.clone(),
             )
-            .layer(OcmSignatureValidationLayer::new(http_scheme.clone(), client.clone())),
+            .layer(OcmSignatureValidationLayer::new(
+                http_scheme.clone(),
+                client.clone(),
+            )),
         )
         .merge(
             notifications::notifications(sent_shares.clone(), received_shares.clone())
@@ -74,22 +75,29 @@ pub async fn setup_ocm_router<
 }
 
 fn provided_resources_and_protocols(
-    resource_repo: &impl ResourceRepo,
+    resource_types: &[&str],
     supported_protocols: &Vec<Box<dyn Protocol>>,
 ) -> Vec<ocm_types::discovery::Resource> {
-    resource_repo
-        .resource_types()
+    resource_types
         .iter()
-        .map(|resource_type| {
-            // FIXME filter for protocols supporting given resource
-            let protocols = supported_protocols.iter().flat_map(|protocol| {
-                [protocol.access_properties(), protocol.receive_preferences()]
-            });
+        .filter_map(|resource_type| {
+            let protocols = supported_protocols
+                .iter()
+                .filter(|protocol| protocol.supported_resource_types().contains(resource_type))
+                .flat_map(|protocol| {
+                    [protocol.access_properties(), protocol.receive_preferences()]
+                });
 
-            ocm_types::discovery::Resource {
+            let resource = ocm_types::discovery::Resource {
                 name: resource_type.to_string(),
                 share_types: vec![ShareType::User],
                 protocols: HashMap::from_iter(protocols),
+            };
+
+            if resource.protocols.is_empty() {
+                None
+            } else {
+                Some(resource)
             }
         })
         .collect()

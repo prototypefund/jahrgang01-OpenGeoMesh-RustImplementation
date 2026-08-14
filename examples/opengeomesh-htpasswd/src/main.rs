@@ -16,7 +16,7 @@ use ocm_drivers::{
     resources::ogcapi::{CollectionResource, OgcApi},
 };
 use ocm_server_axum::{auth::HtpasswdLayer, http_client::ReqwestClient, setup_ocm_router};
-use opencloudmesh::drivers::protocols::Protocol;
+use opencloudmesh::drivers::{protocols::Protocol, resources::ResourceRepo};
 use tokio::signal;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
@@ -116,7 +116,7 @@ async fn main() {
         received_shares.clone(),
         sent_shares.clone(),
         users.clone(),
-        resource_repo.clone(),
+        resource_repo.resource_types(),
         CONFIG.require_signature,
         scheme,
         supported_protocols.clone(),
