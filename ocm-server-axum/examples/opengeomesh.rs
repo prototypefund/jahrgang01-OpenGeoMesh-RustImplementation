@@ -20,7 +20,7 @@ use ocm_server_axum::{http_client::ReqwestClient, setup_ocm_router};
 use opencloudmesh::drivers::{protocols::Protocol, resources::ResourceRepo};
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
-use std::sync::Arc;
+use std::{str::FromStr, sync::Arc};
 use tokio::signal;
 use tower_http::cors::CorsLayer;
 
@@ -122,7 +122,7 @@ async fn main() {
         users.clone(),
         resource_repo.resource_types(),
         CONFIG.require_signature,
-        scheme,
+        Uri::from_str(&CONFIG.ocm_server_url).expect("Invalid OCM_SERVER_URL"),
         supported_protocols.clone(),
     )
     .await

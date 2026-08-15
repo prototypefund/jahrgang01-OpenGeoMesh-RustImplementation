@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-use axum::{Extension, Json, Router, extract::State, response::IntoResponse, routing::get};
+use axum::{Json, Router, extract::State, response::IntoResponse, routing::get};
+use http::Uri;
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use ocm_types::discovery::{Capability, Criterium, Discovery, Resource};
 use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
-use tower_allowed_hosts::Host;
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
@@ -16,7 +16,7 @@ use crate::http_signatures::key_provider::{
 
 #[derive(Debug, Clone)]
 pub struct AppState {
-    scheme: &'static str,
+    base_url: String,
     require_signature: bool,
     public_key_jwk: Option<Jwk>,
     resource_types: Vec<Resource>,
@@ -33,7 +33,7 @@ pub struct AppState {
 /// for more details.
 #[cfg_attr(feature = "tracing", instrument)]
 pub async fn discovery(
-    scheme: &'static str,
+    base_url: &Uri,
     require_signature: bool,
     resource_types: Vec<Resource>,
 ) -> Router {
@@ -60,7 +60,7 @@ pub async fn discovery(
         )
         .route("/.well-known/jwks.json", get(jwks_handler))
         .with_state(AppState {
-            scheme,
+            base_url: base_url.to_string(),
             require_signature,
             public_key_jwk,
             resource_types,
@@ -68,10 +68,9 @@ pub async fn discovery(
 }
 
 pub async fn handler(
-    Extension(Host(fqdn)): Extension<Host>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    let (scheme, require_signature) = (state.scheme, state.require_signature);
+    let (base_url, require_signature) = (state.base_url, state.require_signature);
     let capabilities = if require_signature {
         Some(vec![
             Capability::ProtocolObject,
@@ -85,7 +84,7 @@ pub async fn handler(
     let discovery = Discovery {
         enabled: true,
         api_version: "1.3.0".to_string(),
-        end_point: format!("{scheme}://{fqdn}"),
+        end_point: base_url,
         resource_types: state.resource_types,
         capabilities,
         criteria: require_signature.then_some(vec![Criterium::MustUseHttpSig]),
@@ -95,14 +94,13 @@ pub async fn handler(
 }
 
 pub async fn jwks_handler(
-    Extension(Host(fqdn)): Extension<Host>,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    let scheme = state.scheme;
+    let base_url = state.base_url;
     let keys = state
         .public_key_jwk
         .map(|mut key_x| {
-            key_x.common.key_id = Some(format!("{scheme}://{fqdn}/.well-known/ocm#signature"));
+            key_x.common.key_id = Some(format!("{base_url}/.well-known/ocm#signature"));
             vec![key_x]
         })
         .unwrap_or(vec![]);

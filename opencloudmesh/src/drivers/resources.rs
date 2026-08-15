@@ -18,7 +18,7 @@ pub trait ResourceRepo: Clone + std::fmt::Debug + Send + Sync {
     fn get_resource(
         &self,
         resource_id: &str,
-    ) -> impl Future<Output = Result<Self::Item, ResourceError>>;
+    ) -> impl Future<Output = Result<Self::Item, ResourceError>> + Send;
 
     /// Type of Resources available in this ResourceRepo.
     fn resource_types(&self) -> &'static [&'static str] {

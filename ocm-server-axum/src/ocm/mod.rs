@@ -5,7 +5,7 @@
 use std::{collections::HashMap, str::FromStr, sync::Arc};
 
 use axum::Router;
-use http::uri::{InvalidUri, Scheme};
+use http::{Uri, uri::{InvalidUri, Scheme}};
 use ocm_types::common::ShareType;
 use opencloudmesh::{
     common::HttpClient,
@@ -42,14 +42,15 @@ pub async fn setup_ocm_router<
     users: U,
     resource_types: &[&str],
     require_signature: bool,
-    scheme: &'static str,
+    base_url: Uri,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
 ) -> Result<Router, InvalidUri> {
-    let http_scheme = Arc::new(Scheme::from_str(scheme)?);
+    let base_url = base_url;
+    let http_scheme = Arc::new(base_url.scheme().cloned().unwrap_or(Scheme::from_str("https").unwrap()));
     Ok(Router::new()
         .merge(
             discovery::discovery(
-                scheme,
+                &base_url,
                 require_signature,
                 provided_resources_and_protocols(resource_types, &supported_protocols),
             )
@@ -62,6 +63,7 @@ pub async fn setup_ocm_router<
                 users.clone(),
                 require_signature,
                 supported_protocols.clone(),
+                base_url
             )
             .layer(OcmSignatureValidationLayer::new(
                 http_scheme.clone(),

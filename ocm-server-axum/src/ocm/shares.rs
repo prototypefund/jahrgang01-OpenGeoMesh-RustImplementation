@@ -8,7 +8,7 @@ use axum::{
     Extension, Json, Router, extract::State, response::IntoResponse,
     routing::post,
 };
-use http::StatusCode;
+use http::{StatusCode, Uri};
 use ocm_types::{
     discovery::Criterium,
     share::{NewShare, SendingServer, ShareCreationResponse},
@@ -19,7 +19,6 @@ use opencloudmesh::{
     drivers::{protocols::Protocol, shares::ReceivedShareRepo, users::UserRepo},
     share::{ReceiveShareError, SHARE_ENDPOINT, receive_share},
 };
-use tower_allowed_hosts::Host;
 
 #[derive(Clone)]
 pub struct AppState<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U: UserRepo> {
@@ -28,6 +27,7 @@ pub struct AppState<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U
     users: U,
     require_signature: bool,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
+    base_url: Uri,
 }
 
 pub fn receiving_server<
@@ -40,6 +40,7 @@ pub fn receiving_server<
     users: U,
     require_signature: bool,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
+    base_url: Uri,
 ) -> Router {
     let state = AppState {
         client,
@@ -47,6 +48,7 @@ pub fn receiving_server<
         users,
         require_signature,
         supported_protocols,
+        base_url
     };
     Router::new()
         .route(SHARE_ENDPOINT, post(handler))
@@ -55,7 +57,6 @@ pub fn receiving_server<
 
 pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, U: UserRepo>(
     State(state): State<AppState<C, S, U>>,
-    Extension(Host(fqdn)): Extension<Host>,
     authenticated_sending_server: Option<Extension<SendingServer>>,
     Json(new_share): Json<NewShare>,
 ) -> Result<(StatusCode, Json<ShareCreationResponse>), impl IntoResponse> {
@@ -73,7 +74,7 @@ pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, 
     let res = receive_share(
         &state.shares,
         &state.users,
-        &fqdn,
+        &state.base_url.host().unwrap(),
         new_share,
         if state.require_signature {
             vec![Criterium::MustUseHttpSig]

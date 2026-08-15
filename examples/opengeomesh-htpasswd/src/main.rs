@@ -20,7 +20,7 @@ use opencloudmesh::drivers::{protocols::Protocol, resources::ResourceRepo};
 use tokio::signal;
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
-use std::sync::Arc;
+use std::{str::FromStr, sync::Arc};
 use tower_http::cors::CorsLayer;
 
 use opencloudmesh::drivers::shares::{InMemorySentShareRepo, InMemoryShareRepo};
@@ -118,7 +118,7 @@ async fn main() {
         users.clone(),
         resource_repo.resource_types(),
         CONFIG.require_signature,
-        scheme,
+        Uri::from_str(&CONFIG.ocm_server_url).expect("Invalid OCM_SERVER_URL"),
         supported_protocols.clone(),
     ).await.expect("Invalid OCM configuration");
 
