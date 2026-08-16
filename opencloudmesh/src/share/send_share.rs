@@ -15,7 +15,11 @@ use ocm_types::{
 
 use crate::{
     common::HttpClient,
-    drivers::{protocols::MultiProtocol, resources::Resource, shares::ShareRepoError},
+    drivers::{
+        protocols::{MultiProtocol},
+        resources::Resource,
+        shares::{ProviderId, ShareRepoError},
+    },
 };
 
 use super::SHARE_ENDPOINT;
@@ -36,7 +40,8 @@ pub async fn send_share(
     receiving_server: &Discovery,
     receiving_party: OcmAddress,
     resource: &impl Resource,
-    protocol: MultiProtocol,
+    permissions: &std::collections::HashSet<crate::drivers::protocols::Permission>,
+    supported_protocols: &[Box<dyn crate::drivers::protocols::Protocol>],
 ) -> Result<(NewShare, ShareCreationResponse), SendShareError> {
     // * if the Receiving Server is trusted
     // TODO check allow list / deny list
@@ -84,6 +89,8 @@ pub async fn send_share(
         ))?
     };
 
+    let protocol = create_share_protocols(supported_protocols, resource, &provider_id.clone().into(), permissions, receiving_server)
+        .ok_or(SendShareError::UnsupportedShare)?;
     // Support for "multi" protocol was introduced in OpenCloudMesh v1.1. Translate "multi webdav"
     // shares to "legacy webdav" shares if "protocol-object" is not supported bei the server.
     let protocol = try_convert_to_legacy_share(protocol, receiving_server)?;
@@ -151,6 +158,7 @@ pub enum SendShareError {
     StoringShareFailed(ShareRepoError),
     InvalidShareWith(String),
     InvalidSender(),
+    UnsupportedShare,
 }
 
 impl SendShareError {
@@ -164,6 +172,7 @@ impl SendShareError {
             SendShareError::InvalidSender() => StatusCode::NOT_ACCEPTABLE,
             SendShareError::InvalidOcmEndpoint(_) => StatusCode::NOT_ACCEPTABLE,
             SendShareError::UnfullfilledCriterium(_) => StatusCode::BAD_GATEWAY,
+            SendShareError::UnsupportedShare => StatusCode::BAD_GATEWAY,
         }
     }
 }
@@ -225,6 +234,16 @@ impl From<SendShareError> for ocm_types::error::Error {
                     message: Some(e.to_string()),
                 }],
             },
+            SendShareError::UnsupportedShare => Error {
+                message: "UNSUPPORTED_SHARE".to_string(),
+                validation_errors: vec![ValidationError {
+                    name: Some(
+                        "The ReceivingServer does not offer any supported protocol to receive this resource"
+                            .to_string(),
+                    ),
+                    message: None,
+                }],
+            },
         }
     }
 }
@@ -272,4 +291,32 @@ fn try_convert_to_legacy_share(
     } else {
         Ok(protocol.into())
     }
+}
+
+fn create_share_protocols(
+    supported_protocols: &[Box<dyn crate::drivers::protocols::Protocol>],
+    resource: &impl Resource,
+    provider_id: &ProviderId,
+    permissions: &std::collections::HashSet<crate::drivers::protocols::Permission>,
+    receiving_server: &Discovery
+) -> Option<MultiProtocol>{
+    supported_protocols
+        .iter()
+        .filter_map(|protocol| {
+            if protocol
+                .supported_resource_types()
+                .contains(&resource.resource_type())
+            {
+                protocol
+                    .share_resource(
+                        provider_id,
+                        permissions,
+                        &receiving_server,
+                    )
+                    .ok()
+            } else {
+                None
+            }
+        })
+        .reduce(|acc, protocol| acc.merge(protocol))
 }

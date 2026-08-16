@@ -11,7 +11,7 @@ edition = "2024"
 default = ["htpasswd-users", "webdav", "ogcapi", "monitor"]
 unix-users = ["dep:uzers"]
 htpasswd-users = []
-webdav = ["dep:dav-server", "dep:base64", "dep:tower-http", "dep:tower", "dep:http-body", "dep:http-body-util", "dep:axum-core", "dep:prefixed-api-key"]
+webdav = ["dep:dav-server", "dep:base64", "dep:tower-http", "dep:tower", "dep:http-body", "dep:http-body-util", "dep:axum-core", "dep:prefixed-api-key", "dep:serde_json"]
 ogcapi = [
   "dep:ogcapi-types", 
   "dep:serde_json", 

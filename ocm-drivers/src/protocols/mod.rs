@@ -7,7 +7,9 @@
 //! This module contains implementations of the [Protocol] 
 //! trait in [opencloudmesh] which can be used to build an OCM enabled service.
 
+#[cfg(feature = "ogcapi")]
 pub mod opengeomesh;
+#[cfg(feature = "webdav")]
 pub mod webdav;
 
 use ocm_types::discovery::Discovery;

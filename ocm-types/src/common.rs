@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-use std::fmt::Display;
+use std::{fmt::Display, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,20 +38,8 @@ impl OcmAddress {
     pub fn get_server_url(&self) -> &str {
         self.address.split_at(self.separator_index+1).1
     }
-}
 
-impl TryFrom<&str> for OcmAddress {
-    type Error = &'static str;
-
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        value.to_string().try_into()
-    }
-}
-
-impl TryFrom<String> for OcmAddress {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
+    fn check(value: &str) -> Result<usize, &'static str> {
         if value.is_empty() {
             Err("OCM Address may not be empty")?
         }
@@ -72,8 +60,38 @@ impl TryFrom<String> for OcmAddress {
         if host.contains('/') {
             Err("OCM Address may not contain a path or scheme")?
         };
+
+        Ok(separator_index)
+    }
+}
+
+impl TryFrom<&str> for OcmAddress {
+    type Error = &'static str;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl TryFrom<String> for OcmAddress {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let separator_index = OcmAddress::check(&value)?;
         Ok(Self {
             address: value,
+            separator_index
+        })
+    }
+}
+
+impl FromStr for OcmAddress {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let separator_index = OcmAddress::check(&value)?;
+        Ok(Self {
+            address: value.to_string(),
             separator_index
         })
     }

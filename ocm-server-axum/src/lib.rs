@@ -29,3 +29,7 @@ pub mod auth;
 // Re-Export driver traits so users of this lib don't need to directly depend on the opencloudmesh crate
 // when implementing their own drivers
 pub use opencloudmesh::drivers;
+pub use ocm_types as types;
+pub use opencloudmesh::discovery::discover;
+pub use opencloudmesh::share;
+pub use opencloudmesh::share::send_share;

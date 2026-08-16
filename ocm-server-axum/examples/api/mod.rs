@@ -321,25 +321,6 @@ where
 
     let provider_id: ProviderId = Uuid::new_v4().to_string().into();
 
-    // FIXME
-    let protocol = state
-        .supported_protocols
-        .iter()
-        .filter_map(|protocol| {
-            if protocol
-                .supported_resource_types()
-                .contains(&resource.resource_type())
-            {
-                protocol
-                    .share_resource(&provider_id, &sending_gesture.permissions, &receiving_server)
-                    .ok()
-            } else {
-                None
-            }
-        })
-        .reduce(|acc, protocol| acc.merge(protocol))
-        .expect("No transfer protocol supported for this resource");
-
     let sender: OcmAddress = format!("{}@{}", &user.id, ocm_server_address)
         .try_into()
         .expect("Invalid OCM Address");
@@ -351,7 +332,8 @@ where
         &receiving_server,
         sending_gesture.share_with,
         &resource,
-        protocol,
+        &sending_gesture.permissions,
+        state.supported_protocols.as_ref(),
     )
     .await
     .map_err(|e| (e.status_code(), Json(e.into())))?;

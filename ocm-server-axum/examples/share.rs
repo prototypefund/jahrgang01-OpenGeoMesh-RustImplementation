@@ -2,17 +2,19 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+use std::collections::HashSet;
 use std::env::home_dir;
 use std::{env, process::exit};
 
 use http::Uri;
-use ocm_drivers::resources::fs::{Fs, FsResource};
+use ocm_drivers::protocols::Protocol;
+use ocm_drivers::protocols::webdav::Webdav;
+use ocm_drivers::resources::fs::Fs;
 use ocm_server_axum::http_client::ReqwestClient;
 use ocm_types::common::OcmAddress;
-use ocm_types::share::{AccessType, WebDavPermissions};
 use opencloudmesh::discovery::discover;
-use opencloudmesh::drivers::protocols::MultiProtocol;
-use opencloudmesh::drivers::resources::{Resource, ResourceRepo};
+use opencloudmesh::drivers::protocols::Permission;
+use opencloudmesh::drivers::resources::ResourceRepo;
 use opencloudmesh::share::send_share;
 
 #[tokio::main]
@@ -42,18 +44,12 @@ async fn main() {
         .try_into()
         .expect("Invalid OCM Address");
 
-    let protocol = MultiProtocol {
-        webdav: Some(dummy_resource_to_webdav(&resource)),
-        ..Default::default()
-    };
-
     let client = ReqwestClient::new(None, true).await;
-    let receiving_server = discover(
-        &client,
-        &Uri::try_from(target.get_server_url()).unwrap(),
-    )
-    .await
-    .expect("Discovery failed!");
+    let supported_protocols: Vec<Box<dyn Protocol>> =
+        vec![Box::new(Webdav::new("/dav".parse().unwrap()))];
+    let receiving_server = discover(&client, &Uri::try_from(target.get_server_url()).unwrap())
+        .await
+        .expect("Discovery failed!");
     let share_response = send_share(
         &client,
         "test".to_string(),
@@ -61,19 +57,9 @@ async fn main() {
         &receiving_server,
         target,
         &resource,
-        protocol,
+        &HashSet::from([Permission::Read]),
+        supported_protocols.as_slice(),
     )
     .await;
     println!("{share_response:#?}");
-}
-
-fn dummy_resource_to_webdav(resource: &FsResource) -> ocm_types::share::WebDavProperties {
-    ocm_types::share::WebDavProperties {
-        access_types: vec![AccessType::Remote],
-        uri: format!("https://fqdn/some-webdav/{}", resource.uri()),
-        shared_secret: Some("password".to_string()),
-        refresh_token: None,
-        permissions: vec![WebDavPermissions::Read],
-        requirements: vec![],
-    }
 }

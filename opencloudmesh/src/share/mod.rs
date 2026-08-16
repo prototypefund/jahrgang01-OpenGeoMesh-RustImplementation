@@ -193,15 +193,8 @@ mod tests {
         http_client: TestClient<InMemoryUserRepo, InMemoryShareRepo>,
         receiving_server: &Discovery,
     ) {
-        let test_protocol = TestProtocol::new("/test".parse().unwrap());
-        let protocol = test_protocol
-            .share_resource(
-                &"test".to_string().into(),
-                &HashSet::new(),
-                receiving_server,
-            )
-            .unwrap();
-
+        let protocols: [Box<dyn Protocol>; 1] = [Box::new(TestProtocol::new("/test".parse().unwrap()))];
+        let protocol = protocols[0].share_resource(&("test".to_string().into()), &HashSet::new(), receiving_server).unwrap();
         let new_share = NewShare {
             share_with: "recipient@test-receiver.example.org".try_into().unwrap(),
             name: "TestResource".to_string(),
@@ -225,7 +218,8 @@ mod tests {
             receiving_server,
             "recipient@test-receiver.example.org".try_into().unwrap(),
             &TestResource(),
-            protocol.clone(),
+            &HashSet::new(),
+            protocols.as_slice(),
         )
         .await
         .expect_err("Share to non-existing recipient should be rejected");
@@ -246,7 +240,8 @@ mod tests {
             receiving_server,
             "recipient@test-receiver.example.org".try_into().unwrap(),
             &TestResource(),
-            protocol,
+            &HashSet::new(),
+            protocols.as_slice(),
         )
         .await
         .expect("Share should have been created");
