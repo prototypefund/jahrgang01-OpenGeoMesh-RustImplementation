@@ -85,6 +85,7 @@ pub struct Discovery {
     /// Implementations that offer the [Capability::ExchangeToken] MUST provide this URL
     /// as well.
     // TODO enforce token_end_point to be available when ExchangeToken Capability is advertised?
+    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub token_end_point: Option<String>,
 }
 
@@ -150,6 +151,11 @@ pub enum Capability {
     /// to indicate that this OCM Server can append a relative URI to the path listed for
     /// WebDAV in the appropriate resourceTypes entry
     WebdavUri,
+    /// Further capabilities offered by this OCM Server.
+    // This is imported for compatibility to other OCM implementations, otherwise unkown
+    // capabilities are rejected on parsing.
+    #[serde(untagged)]
+    Unknown(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
