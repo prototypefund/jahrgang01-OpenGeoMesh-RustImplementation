@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 mod api;
+mod config;
 
 use api::user_api;
 use axum::error_handling::HandleErrorLayer;
@@ -16,7 +17,9 @@ use ocm_drivers::{
     protocols::opengeomesh::{OpenGeoMesh, OpenGeoMeshProxy},
     resources::ogcapi::{CollectionResource, OgcApi},
 };
-use ocm_server_axum::{http_client::ReqwestClient, setup_ocm_router};
+use ocm_server_axum::{
+    http_client::ReqwestClient, http_signatures::OcmSigningKey, setup_ocm_router,
+};
 use opencloudmesh::drivers::{protocols::Protocol, resources::ResourceRepo};
 #[cfg(feature = "htpasswd-users")]
 use std::fs::File;
@@ -30,6 +33,8 @@ use tower::ServiceBuilder;
 use tower_allowed_hosts::AllowedHostLayer;
 #[cfg(feature = "tracing")]
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+
+use crate::config::key_provider::get_or_create_secret_key;
 
 #[derive(Envconfig, Clone, Debug)]
 struct Config {
@@ -66,12 +71,13 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let key_id = Some(format!(
-        "{}/.well-known/ocm#signature",
-        CONFIG.ocm_server_url
-    ));
+    let key_id = format!("{}/.well-known/ocm#signature", CONFIG.ocm_server_url);
+    let signing_key: OcmSigningKey = get_or_create_secret_key()
+        .await
+        .expect("Failed to create or load signing key")
+        .with_key_id(key_id);
 
-    let client = ReqwestClient::new(key_id, CONFIG.allow_http_fallback).await;
+    let client = ReqwestClient::new(Some(&signing_key), CONFIG.allow_http_fallback).await;
 
     #[cfg(not(any(feature = "unix-users", feature = "htpasswd-users")))]
     let users = InMemoryUserRepo::default();
@@ -121,6 +127,7 @@ async fn main() {
         sent_shares.clone(),
         users.clone(),
         resource_repo.resource_types(),
+        Some(&signing_key),
         CONFIG.require_signature,
         Uri::from_str(&CONFIG.ocm_server_url).expect("Invalid OCM_SERVER_URL"),
         supported_protocols.clone(),

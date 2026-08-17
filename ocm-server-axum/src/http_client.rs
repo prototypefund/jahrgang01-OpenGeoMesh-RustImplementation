@@ -7,7 +7,7 @@ use httpsig_hyper::prelude::SecretKey;
 use opencloudmesh::common::HttpClient;
 use reqwest::Client;
 
-use crate::http_signatures::{key_provider::{get_or_create_secret_key, AlgorithmName}, with_http_signature};
+use crate::http_signatures::{OcmSigningKey, with_http_signature};
 
 #[derive(Debug, Clone)]
 pub struct ReqwestClient {
@@ -18,21 +18,11 @@ pub struct ReqwestClient {
 }
 
 impl ReqwestClient {
-    pub async fn new(key_id: Option<String>, allow_http: bool) -> Self {
+    pub async fn new(signing_key: Option<&OcmSigningKey>, allow_http: bool) -> Self {
         let client = Client::builder().https_only(!allow_http).build().unwrap();
 
-        let secret_key = if key_id.is_some() {
-            let algorithm = AlgorithmName::Ed25519;
-            let signing_key = get_or_create_secret_key(&algorithm)
-                .await
-                .expect("Failed to get or create a secret while http signatures are enabled!");
-
-
-            Some(signing_key)
-        } else {
-            None
-        };
-
+        let secret_key = signing_key.and_then(|key| key.try_into().ok());  // FIXME fail instead of
+        let key_id = signing_key.map(|key| key.key_id().to_string());
         Self {
             key_id,
             secret_key,

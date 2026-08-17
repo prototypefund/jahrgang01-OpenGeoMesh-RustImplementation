@@ -16,7 +16,7 @@ use opencloudmesh::{
     },
 };
 
-use crate::http_signatures::validation_layer::OcmSignatureValidationLayer;
+use crate::http_signatures::{OcmSigningKey, validation_layer::OcmSignatureValidationLayer};
 
 /// Provide properties and capabilities offered by an OCM server.
 pub mod discovery;
@@ -41,6 +41,7 @@ pub async fn setup_ocm_router<
     sent_shares: SS,
     users: U,
     resource_types: &[&str],
+    signing_key: Option<&OcmSigningKey>,
     require_signature: bool,
     base_url: Uri,
     supported_protocols: Arc<Vec<Box<dyn Protocol>>>,
@@ -51,6 +52,7 @@ pub async fn setup_ocm_router<
         .merge(
             discovery::discovery(
                 &base_url,
+                signing_key,
                 require_signature,
                 provided_resources_and_protocols(resource_types, &supported_protocols),
             )

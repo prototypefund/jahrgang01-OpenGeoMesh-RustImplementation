@@ -10,8 +10,8 @@ use opencloudmesh::discovery::{DISCOVERY_ENDPOINT, LEGACY_DISCOVERY_ENDPOINT};
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
-use crate::http_signatures::key_provider::{
-    AlgorithmName, get_or_create_secret_key, get_public_key_jwk,
+use crate::http_signatures::{
+    OcmSigningKey,
 };
 
 #[derive(Debug, Clone)]
@@ -34,23 +34,11 @@ pub struct AppState {
 #[cfg_attr(feature = "tracing", instrument)]
 pub async fn discovery(
     base_url: &Uri,
+    signing_key: Option<&OcmSigningKey>,
     require_signature: bool,
     resource_types: Vec<Resource>,
 ) -> Router {
-    let public_key_jwk = if require_signature {
-        #[cfg(not(feature = "nextcloud-hacks"))]
-        let algorithm = AlgorithmName::Ed25519;
-        #[cfg(feature = "nextcloud-hacks")]
-        let algorithm = AlgorithmName::Rsa;
-
-        let public_key = get_or_create_secret_key(&algorithm)
-            .await
-            .expect("Failed to get secret key")
-            .public_key();
-        get_public_key_jwk(&public_key, None).ok()
-    } else {
-        None
-    };
+    let public_key_jwk = signing_key.map(|key| key.into());
     Router::new()
         .route(DISCOVERY_ENDPOINT, get(handler))
         .route(LEGACY_DISCOVERY_ENDPOINT, get(handler))
@@ -67,9 +55,7 @@ pub async fn discovery(
         })
 }
 
-pub async fn handler(
-    State(state): State<AppState>,
-) -> impl IntoResponse {
+pub async fn handler(State(state): State<AppState>) -> impl IntoResponse {
     let (base_url, require_signature) = (state.base_url, state.require_signature);
     let capabilities = if require_signature {
         Some(vec![
@@ -93,9 +79,7 @@ pub async fn handler(
     Json(discovery)
 }
 
-pub async fn jwks_handler(
-    State(state): State<AppState>,
-) -> impl IntoResponse {
+pub async fn jwks_handler(State(state): State<AppState>) -> impl IntoResponse {
     let base_url = state.base_url;
     let keys = state
         .public_key_jwk

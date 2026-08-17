@@ -74,7 +74,7 @@ pub async fn handler<C: HttpClient + Send + Sync + Clone, S: ReceivedShareRepo, 
     let res = receive_share(
         &state.shares,
         &state.users,
-        &state.base_url.host().unwrap(),
+        state.base_url.host().unwrap(),
         new_share,
         if state.require_signature {
             vec![Criterium::MustUseHttpSig]
